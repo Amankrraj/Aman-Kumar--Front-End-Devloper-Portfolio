@@ -11,6 +11,7 @@ import { Project } from '../types';
 import { fallbackProjects, studentProfile } from '../data/portfolioData';
 import { ProjectCard } from './ProjectCard';
 import { ProjectCardSkeleton } from './ProjectCardSkeleton';
+import { GitHubStatsCard } from './GitHubStatsCard';
 import { playUiClick, playUiPing, playUiPop } from '../utils/audioFeedback';
 
 export const ProjectGallery: React.FC = () => {
@@ -175,6 +176,9 @@ export const ProjectGallery: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Stylized GitHub Stats Summary Card (Contributions, Stars, Top Languages) */}
+        <GitHubStatsCard projects={projects} loadingRepos={loading} />
 
         {/* Filter and Search Controls */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-8">

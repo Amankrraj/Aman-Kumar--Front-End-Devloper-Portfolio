@@ -350,22 +350,99 @@
   box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.1) !important;
 }
 
-/* Arcade Monitor Screen: Preserve CRT Dark Stage for Crisp 8-Bit Pixel Render */
+/* Arcade Monitor Screen: Preserve CRT Dark Stage for Crisp 8-Bit Pixel & 2D Fighter Render */
 .theme-light .aspect-square.bg-black,
+.theme-light .aspect-\[2\/1\].bg-black,
 .theme-light canvas {
   background-color: #000000 !important;
 }
 
-.theme-light .aspect-square.bg-black .text-white {
+.theme-light .aspect-square.bg-black .text-white,
+.theme-light .aspect-\[2\/1\].bg-black .text-white {
   color: #ffffff !important;
 }
 
-.theme-light .aspect-square.bg-black .text-zinc-300 {
+.theme-light .aspect-square.bg-black .text-zinc-300,
+.theme-light .aspect-\[2\/1\].bg-black .text-zinc-300 {
   color: #cbd5e1 !important;
 }
 
-.theme-light .aspect-square.bg-black .text-zinc-400 {
+.theme-light .aspect-square.bg-black .text-zinc-400,
+.theme-light .aspect-\[2\/1\].bg-black .text-zinc-400 {
   color: #94a3b8 !important;
+}
+
+.theme-light .aspect-\[2\/1\].bg-black .bg-zinc-900,
+.theme-light .aspect-\[2\/1\].bg-black .bg-zinc-900\/90 {
+  background-color: rgba(24, 24, 27, 0.92) !important;
+}
+
+.theme-light .aspect-\[2\/1\].bg-black .bg-zinc-950 {
+  background-color: #09090b !important;
+}
+
+.theme-light .aspect-\[2\/1\].bg-black button.bg-white {
+  background-color: #ffffff !important;
+  color: #09090b !important;
+}
+
+.theme-light .aspect-\[2\/1\].bg-black button.bg-white svg {
+  color: #09090b !important;
+  stroke: #09090b !important;
+}
+
+/* Preserve dark arcade theater styling in Light Mode when Street Clash 2D enters Fullscreen */
+.theme-light #street-fighter-cabinet.sf-fullscreen,
+.theme-light #street-fighter-cabinet.sf-fullscreen .bg-black {
+  background-color: #05070c !important;
+  color: #f8fafc !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .bg-zinc-950,
+.theme-light #street-fighter-cabinet.sf-fullscreen .bg-zinc-950\/90 {
+  background-color: rgba(9, 9, 11, 0.94) !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .bg-zinc-900,
+.theme-light #street-fighter-cabinet.sf-fullscreen .bg-zinc-900\/90,
+.theme-light #street-fighter-cabinet.sf-fullscreen .bg-zinc-900\/80 {
+  background-color: rgba(24, 24, 27, 0.9) !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .border-zinc-900,
+.theme-light #street-fighter-cabinet.sf-fullscreen .border-zinc-850,
+.theme-light #street-fighter-cabinet.sf-fullscreen .border-zinc-800 {
+  border-color: #27272a !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .border-zinc-700 {
+  border-color: #3f3f46 !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .text-white {
+  color: #ffffff !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .text-zinc-200 {
+  color: #e4e4e7 !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .text-zinc-300 {
+  color: #d4d4d8 !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen .text-zinc-400 {
+  color: #a1a1aa !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen button.bg-white {
+  background-color: #ffffff !important;
+  color: #09090b !important;
+}
+
+.theme-light #street-fighter-cabinet.sf-fullscreen button.bg-white svg {
+  color: #09090b !important;
+  stroke: #09090b !important;
 }
 
 /* Project Thumbnail Picture & Modal Screen Preservation */

@@ -16,9 +16,11 @@ import {
   ArrowRight,
   Shield,
   Check,
-  Copy
+  Copy,
+  Swords
 } from 'lucide-react';
 import { studentProfile } from '../data/portfolioData';
+import { StreetFighterGame } from './StreetFighterGame';
 
 type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 type ItemType = 'code' | 'commit' | 'star' | 'bug';
@@ -101,8 +103,8 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
 
   const [scanlines, setScanlines] = useState(false);
 
-  // Terminal Companion State
-  const [activeTab, setActiveTab] = useState<'game' | 'terminal'>('game');
+  // Arcade Tab State (Default to 1v1 Street Fighter Battle)
+  const [activeTab, setActiveTab] = useState<'fighter' | 'game' | 'terminal'>('fighter');
   const [terminalInput, setTerminalInput] = useState('');
   const [terminalHistory, setTerminalHistory] = useState<
     Array<{ type: 'input' | 'output' | 'system'; text: string; link?: string }>
@@ -637,29 +639,36 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
         {/* Section Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4 border-b border-zinc-850 pb-5">
           <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-zinc-300">
-                <Gamepad2 className="w-3.5 h-3.5 text-zinc-400" />
-                <span>TERMINAL ARCADE</span>
-              </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse" />
-              <span className="text-[11px] font-mono text-zinc-400">Byte Runner v1.0</span>
+            <div className="flex items-center gap-2 mb-2 text-xs font-mono text-zinc-400">
+              <Gamepad2 className="w-3.5 h-3.5 text-zinc-400" />
+              <span>Arcade Zone · 1v1 Fighter &amp; Console</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Dev Byte Runner & Console
+              Street Clash 1v1 &amp; Dev Arcade
             </h2>
             <p className="text-sm text-zinc-400 max-w-xl mt-1">
-              A minimalist retro arcade game and companion terminal built strictly in black and slate grey.
-              Collect clean code bytes, push commits, avoid syntax bugs!
+              Battle 1v1 in a classic 2D Street Fighter-style arena against CPU or a local friend, play Byte Runner, or explore the Dev Console.
             </p>
           </div>
 
           {/* Quick Tab Switcher */}
-          <div className="flex items-center bg-zinc-950 p-1 rounded-xl border border-zinc-850">
+          <div className="flex items-center bg-zinc-950 p-1 rounded-xl border border-zinc-850 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab('fighter')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                activeTab === 'fighter'
+                  ? 'bg-zinc-800 text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Swords className="w-3.5 h-3.5" />
+              <span>1v1 Fighter</span>
+            </button>
             <button
               type="button"
               onClick={() => setActiveTab('game')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'game'
                   ? 'bg-zinc-800 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -671,7 +680,7 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('terminal')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 activeTab === 'terminal'
                   ? 'bg-zinc-800 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -682,6 +691,16 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
             </button>
           </div>
         </div>
+
+        {/* =========================================================================
+            VIEW 0: 2D STREET FIGHTER 1v1 BATTLE
+           ========================================================================= */}
+        {activeTab === 'fighter' && (
+          <StreetFighterGame
+            soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+          />
+        )}
 
         {/* =========================================================================
             VIEW 1: ARCADE GAME
