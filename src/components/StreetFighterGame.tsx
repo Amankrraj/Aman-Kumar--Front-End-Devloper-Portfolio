@@ -21,6 +21,12 @@ import {
   Smartphone,
   RotateCw,
   Gamepad2,
+  Keyboard,
+  X,
+  SlidersHorizontal,
+  Medal,
+  Trash2,
+  Check,
 } from 'lucide-react';
 
 interface StreetFighterGameProps {
@@ -178,6 +184,257 @@ const FIGHTERS: FighterPreset[] = [
   },
 ];
 
+type ControlAction =
+  | 'left'
+  | 'right'
+  | 'jump'
+  | 'crouch'
+  | 'guard'
+  | 'punch'
+  | 'kick'
+  | 'special'
+  | 'super';
+
+type PlayerKeyMap = Record<ControlAction, string>;
+
+interface KeyBindings {
+  p1: PlayerKeyMap;
+  p2: PlayerKeyMap;
+}
+
+interface TouchPrefs {
+  showCursor: boolean;
+  swapSides: boolean;
+  scale: 'compact' | 'normal' | 'large';
+}
+
+interface LeaderboardEntry {
+  id: string;
+  playerName: string;
+  score: number;
+  fighter: string;
+  opponent: string;
+  mode: string;
+  roundsRecord: string;
+  maxCombo: number;
+  perfectRounds: number;
+  createdAt: number;
+}
+
+interface MatchRecord {
+  wins: number;
+  losses: number;
+  draws: number;
+  bestScore: number;
+  bestCombo: number;
+}
+
+const KEY_BINDINGS_STORAGE_KEY = 'street_clash_keybindings_v1';
+const TOUCH_PREFS_STORAGE_KEY = 'street_clash_touch_prefs_v1';
+const LEADERBOARD_STORAGE_KEY = 'street_clash_leaderboard_v1';
+const MATCH_RECORD_STORAGE_KEY = 'street_clash_match_record_v1';
+const LAST_PLAYER_NAME_STORAGE_KEY = 'street_clash_last_player_v1';
+const MAX_LEADERBOARD_ENTRIES = 20;
+
+const DEFAULT_MATCH_RECORD: MatchRecord = {
+  wins: 0,
+  losses: 0,
+  draws: 0,
+  bestScore: 0,
+  bestCombo: 0,
+};
+
+function sortLeaderboardEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+  return [...entries]
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.maxCombo !== a.maxCombo) return b.maxCombo - a.maxCombo;
+      return b.createdAt - a.createdAt;
+    })
+    .slice(0, MAX_LEADERBOARD_ENTRIES);
+}
+
+function loadStoredLeaderboard(): LeaderboardEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(LEADERBOARD_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const sanitized: LeaderboardEntry[] = parsed
+      .filter(
+        (item): item is LeaderboardEntry =>
+          item &&
+          typeof item.id === 'string' &&
+          typeof item.playerName === 'string' &&
+          typeof item.score === 'number' &&
+          Number.isFinite(item.score)
+      )
+      .map((item) => ({
+        id: item.id,
+        playerName: item.playerName.slice(0, 18) || 'Fighter',
+        score: Math.max(0, Math.round(item.score)),
+        fighter: typeof item.fighter === 'string' ? item.fighter : 'RYO',
+        opponent: typeof item.opponent === 'string' ? item.opponent : 'CPU',
+        mode: typeof item.mode === 'string' ? item.mode : 'vs CPU',
+        roundsRecord: typeof item.roundsRecord === 'string' ? item.roundsRecord : '2-0',
+        maxCombo: typeof item.maxCombo === 'number' ? Math.max(0, Math.round(item.maxCombo)) : 0,
+        perfectRounds: typeof item.perfectRounds === 'number' ? Math.max(0, Math.round(item.perfectRounds)) : 0,
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+      }));
+    return sortLeaderboardEntries(sanitized);
+  } catch {
+    return [];
+  }
+}
+
+function loadStoredMatchRecord(): MatchRecord {
+  if (typeof window === 'undefined') return DEFAULT_MATCH_RECORD;
+  try {
+    const raw = localStorage.getItem(MATCH_RECORD_STORAGE_KEY);
+    if (!raw) return DEFAULT_MATCH_RECORD;
+    const parsed = JSON.parse(raw) as Partial<MatchRecord>;
+    return {
+      wins: typeof parsed.wins === 'number' && parsed.wins >= 0 ? Math.floor(parsed.wins) : 0,
+      losses: typeof parsed.losses === 'number' && parsed.losses >= 0 ? Math.floor(parsed.losses) : 0,
+      draws: typeof parsed.draws === 'number' && parsed.draws >= 0 ? Math.floor(parsed.draws) : 0,
+      bestScore: typeof parsed.bestScore === 'number' && parsed.bestScore >= 0 ? Math.floor(parsed.bestScore) : 0,
+      bestCombo: typeof parsed.bestCombo === 'number' && parsed.bestCombo >= 0 ? Math.floor(parsed.bestCombo) : 0,
+    };
+  } catch {
+    return DEFAULT_MATCH_RECORD;
+  }
+}
+
+function loadLastPlayerName(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (localStorage.getItem(LAST_PLAYER_NAME_STORAGE_KEY) || '').slice(0, 18);
+  } catch {
+    return '';
+  }
+}
+
+const DEFAULT_KEY_BINDINGS: KeyBindings = {
+  p1: {
+    left: 'KeyA',
+    right: 'KeyD',
+    jump: 'KeyW',
+    crouch: 'KeyS',
+    guard: 'ShiftLeft',
+    punch: 'KeyF',
+    kick: 'KeyG',
+    special: 'KeyH',
+    super: 'KeyR',
+  },
+  p2: {
+    left: 'ArrowLeft',
+    right: 'ArrowRight',
+    jump: 'ArrowUp',
+    crouch: 'ArrowDown',
+    guard: 'KeyO',
+    punch: 'KeyJ',
+    kick: 'KeyK',
+    special: 'KeyL',
+    super: 'KeyU',
+  },
+};
+
+const DEFAULT_TOUCH_PREFS: TouchPrefs = {
+  showCursor: true,
+  swapSides: false,
+  scale: 'normal',
+};
+
+const MOVEMENT_ACTIONS: Array<{ id: ControlAction; label: string }> = [
+  { id: 'left', label: 'Move Left' },
+  { id: 'right', label: 'Move Right' },
+  { id: 'jump', label: 'Jump' },
+  { id: 'crouch', label: 'Crouch' },
+  { id: 'guard', label: 'Guard / Block' },
+];
+
+const FIGHTING_ACTIONS: Array<{ id: ControlAction; label: string }> = [
+  { id: 'punch', label: 'Light Punch' },
+  { id: 'kick', label: 'Heavy Kick' },
+  { id: 'special', label: 'Energy Wave (25% SP)' },
+  { id: 'super', label: 'Super Finisher (100% SP)' },
+];
+
+const formatKeyCode = (code: string): string => {
+  if (!code) return '—';
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return `Num ${code.slice(6)}`;
+  const map: Record<string, string> = {
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    Space: 'Space',
+    ShiftLeft: 'L-Shift',
+    ShiftRight: 'R-Shift',
+    ControlLeft: 'L-Ctrl',
+    ControlRight: 'R-Ctrl',
+    AltLeft: 'L-Alt',
+    AltRight: 'R-Alt',
+    Enter: 'Enter',
+    Tab: 'Tab',
+    Backspace: 'Bksp',
+    Slash: '/',
+    Period: '.',
+    Comma: ',',
+    Semicolon: ';',
+    Quote: "'",
+    BracketLeft: '[',
+    BracketRight: ']',
+  };
+  return map[code] || code;
+};
+
+/**
+ * Strictly identifies Android phones/tablets, iOS (iPhone/iPad/iPadOS), and coarse-pointer tablets.
+ * Returns false for Desktop / Laptop computer users so touch cursor & virtual pad never clutter desktop play.
+ */
+const detectMobileOrTablet = (): boolean => {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isAndroid = /Android/i.test(ua);
+  const isIOS =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isTabletUA = /Tablet|iPad|PlayBook|Silk|Kindle/i.test(ua);
+  const isCoarseOnly =
+    Boolean(window.matchMedia?.('(pointer: coarse)').matches) &&
+    !Boolean(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches);
+  return isAndroid || isIOS || isTabletUA || isCoarseOnly;
+};
+
+const loadStoredKeyBindings = (): KeyBindings => {
+  try {
+    const raw = localStorage.getItem(KEY_BINDINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_KEY_BINDINGS;
+    const parsed = JSON.parse(raw) as Partial<KeyBindings>;
+    return {
+      p1: { ...DEFAULT_KEY_BINDINGS.p1, ...(parsed.p1 || {}) },
+      p2: { ...DEFAULT_KEY_BINDINGS.p2, ...(parsed.p2 || {}) },
+    };
+  } catch {
+    return DEFAULT_KEY_BINDINGS;
+  }
+};
+
+const loadStoredTouchPrefs = (): TouchPrefs => {
+  try {
+    const raw = localStorage.getItem(TOUCH_PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_TOUCH_PREFS;
+    const parsed = JSON.parse(raw) as Partial<TouchPrefs>;
+    return { ...DEFAULT_TOUCH_PREFS, ...parsed };
+  } catch {
+    return DEFAULT_TOUCH_PREFS;
+  }
+};
+
 interface VirtualJoystickProps {
   size?: number;
   label?: string;
@@ -315,14 +572,27 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const [isPhoneViewport, setIsPhoneViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? Math.min(window.innerWidth, window.innerHeight) < 768 : false
   );
-  const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() =>
-    typeof window !== 'undefined'
-      ? 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches
-      : false
-  );
+  const [isMobileOrTablet, setIsMobileOrTablet] = useState<boolean>(() => detectMobileOrTablet());
   const [showTouchOverlay, setShowTouchOverlay] = useState<boolean>(true);
   const [dismissRotatePrompt, setDismissRotatePrompt] = useState<boolean>(false);
   const [rotateHintMsg, setRotateHintMsg] = useState<string>('');
+  const [keyBindings, setKeyBindings] = useState<KeyBindings>(() => loadStoredKeyBindings());
+  const [touchPrefs, setTouchPrefs] = useState<TouchPrefs>(() => loadStoredTouchPrefs());
+  const [showControlsModal, setShowControlsModal] = useState<boolean>(false);
+  const [controlsTab, setControlsTab] = useState<'p1' | 'p2' | 'touch'>('p1');
+  const [listeningTarget, setListeningTarget] = useState<{
+    player: 'p1' | 'p2';
+    action: ControlAction;
+  } | null>(null);
+  const [touchCursors, setTouchCursors] = useState<Array<{ id: number; x: number; y: number }>>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => loadStoredLeaderboard());
+  const [matchRecord, setMatchRecord] = useState<MatchRecord>(() => loadStoredMatchRecord());
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
+  const [confirmClearBoard, setConfirmClearBoard] = useState<boolean>(false);
+  const [winnerNameInput, setWinnerNameInput] = useState<string>(() => loadLastPlayerName());
+  const [scoreSubmitted, setScoreSubmitted] = useState<boolean>(false);
+  const [savedRank, setSavedRank] = useState<number | null>(null);
+  const [savedEntryId, setSavedEntryId] = useState<string | null>(null);
   const nativeFsEnteredRef = useRef<boolean>(false);
 
   const [hud, setHud] = useState({
@@ -332,6 +602,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     p2Energy: 0,
     p1Wins: 0,
     p2Wins: 0,
+    p1Score: 0,
+    p2Score: 0,
+    winnerScore: 0,
+    winnerMaxCombo: 0,
+    winnerPerfectRounds: 0,
     round: 1,
     timer: 99,
     p1Combo: 0,
@@ -345,8 +620,15 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const matchStateRef = useRef<MatchState>('TITLE_MENU');
   const modeRef = useRef<GameMode>('cpu');
   const difficultyRef = useRef<CpuDifficulty>('fighter');
+  const keyBindingsRef = useRef<KeyBindings>(keyBindings);
   const p1WinsRef = useRef(0);
   const p2WinsRef = useRef(0);
+  const p1ScoreRef = useRef(0);
+  const p2ScoreRef = useRef(0);
+  const p1MaxComboRef = useRef(0);
+  const p2MaxComboRef = useRef(0);
+  const p1PerfectRef = useRef(0);
+  const p2PerfectRef = useRef(0);
   const roundRef = useRef(1);
   const timerRef = useRef(99);
   const lastSecondRef = useRef(0);
@@ -393,6 +675,55 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   useEffect(() => {
     difficultyRef.current = difficulty;
   }, [difficulty]);
+
+  useEffect(() => {
+    keyBindingsRef.current = keyBindings;
+    try {
+      localStorage.setItem(KEY_BINDINGS_STORAGE_KEY, JSON.stringify(keyBindings));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [keyBindings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TOUCH_PREFS_STORAGE_KEY, JSON.stringify(touchPrefs));
+    } catch {
+      // ignore
+    }
+  }, [touchPrefs]);
+
+  // Persist leaderboard & match record in localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(LEADERBOARD_STORAGE_KEY, JSON.stringify(leaderboard));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [leaderboard]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MATCH_RECORD_STORAGE_KEY, JSON.stringify(matchRecord));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [matchRecord]);
+
+  // Signal global Footer shortcuts not to fire while fighting, fullscreen, entering name, or opening modals
+  useEffect(() => {
+    const win = window as unknown as { __sfCapturingKeys?: boolean };
+    win.__sfCapturingKeys =
+      matchState === 'FIGHTING' ||
+      matchState === 'ROUND_INTRO' ||
+      matchState === 'MATCH_OVER' ||
+      isFullscreen ||
+      showControlsModal ||
+      showLeaderboardModal;
+    return () => {
+      win.__sfCapturingKeys = false;
+    };
+  }, [matchState, isFullscreen, showControlsModal, showLeaderboardModal]);
 
   // Synthesized Arcade Fighting Sound Effects
   const playSfx = useCallback(
@@ -532,6 +863,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       p2Energy: Math.floor(p2Ref.current.energy),
       p1Wins: p1WinsRef.current,
       p2Wins: p2WinsRef.current,
+      p1Score: p1ScoreRef.current,
+      p2Score: p2ScoreRef.current,
       round: roundRef.current,
       timer: timerRef.current,
       p1Combo: p1Ref.current.comboCount,
@@ -627,15 +960,16 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         }
       }
 
-      if (autoRotatePhone && (isPhoneViewport || isTouchDevice)) {
+      if (autoRotatePhone && (isPhoneViewport || isMobileOrTablet)) {
         await attemptLandscapeLock();
       }
     },
-    [attemptLandscapeLock, isPhoneViewport, isTouchDevice]
+    [attemptLandscapeLock, isPhoneViewport, isMobileOrTablet]
   );
 
   const exitFullscreen = useCallback(async () => {
     clearTouchInputs();
+    setTouchCursors([]);
     setIsFullscreen(false);
     setRotateHintMsg('');
     nativeFsEnteredRef.current = false;
@@ -664,18 +998,14 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     }
   }, [clearTouchInputs]);
 
-  // Keep viewport orientation, touch detection, body scroll lock, and native fullscreen in sync
+  // Keep viewport orientation, Android/iOS/tablet detection, body scroll lock, and native fullscreen in sync
   useEffect(() => {
     const handleViewportUpdate = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
       setIsPortrait(h > w);
       setIsPhoneViewport(Math.min(w, h) < 768);
-      setIsTouchDevice(
-        'ontouchstart' in window ||
-          navigator.maxTouchPoints > 0 ||
-          window.matchMedia('(pointer: coarse)').matches
-      );
+      setIsMobileOrTablet(detectMobileOrTablet());
       if (w > h) {
         setRotateHintMsg('');
       }
@@ -687,6 +1017,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       if (!activeEl && nativeFsEnteredRef.current) {
         nativeFsEnteredRef.current = false;
         clearTouchInputs();
+        setTouchCursors([]);
         setIsFullscreen(false);
       }
     };
@@ -729,6 +1060,19 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const startMatch = useCallback(() => {
     p1WinsRef.current = 0;
     p2WinsRef.current = 0;
+    p1ScoreRef.current = 0;
+    p2ScoreRef.current = 0;
+    p1MaxComboRef.current = 0;
+    p2MaxComboRef.current = 0;
+    p1PerfectRef.current = 0;
+    p2PerfectRef.current = 0;
+    setScoreSubmitted(false);
+    setSavedRank(null);
+    setSavedEntryId(null);
+    setConfirmClearBoard(false);
+    setShowControlsModal(false);
+    setShowLeaderboardModal(false);
+    setListeningTarget(null);
     void enterFullscreen(true);
     startRound(1, false);
   }, [enterFullscreen, startRound]);
@@ -743,7 +1087,108 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     }
   }, []);
 
-  // Keyboard Listeners (prevent arrow/space page scrolling only when fighting)
+  const openControlsCustomizer = useCallback(() => {
+    if (matchStateRef.current === 'FIGHTING') {
+      matchStateRef.current = 'PAUSED';
+      setMatchState('PAUSED');
+    }
+    setShowLeaderboardModal(false);
+    setListeningTarget(null);
+    setControlsTab(isMobileOrTablet ? 'touch' : 'p1');
+    setShowControlsModal(true);
+  }, [isMobileOrTablet]);
+
+  const openLeaderboard = useCallback(() => {
+    if (matchStateRef.current === 'FIGHTING') {
+      matchStateRef.current = 'PAUSED';
+      setMatchState('PAUSED');
+    }
+    setShowControlsModal(false);
+    setConfirmClearBoard(false);
+    setShowLeaderboardModal(true);
+  }, []);
+
+  const handleSaveLeaderboardScore = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      if (scoreSubmitted) return;
+
+      const winner = hud.matchWinner;
+      const isEligible = winner === 'P1' || (mode === '2p' && winner === 'P2');
+      if (!isEligible) return;
+
+      const trimmed = winnerNameInput.trim().slice(0, 18);
+      const finalName = trimmed || (winner === 'P2' ? 'Player 2' : 'Fighter');
+      try {
+        localStorage.setItem(LAST_PLAYER_NAME_STORAGE_KEY, finalName);
+      } catch {
+        // ignore
+      }
+
+      const winnerFighter = winner === 'P1' ? p1Ref.current.preset.name : p2Ref.current.preset.name;
+      const opponentFighter = winner === 'P1' ? p2Ref.current.preset.name : p1Ref.current.preset.name;
+      const diffLabel =
+        difficulty === 'master' ? 'Master' : difficulty === 'rookie' ? 'Rookie' : 'Fighter';
+      const modeLabel = mode === 'cpu' ? `vs CPU (${diffLabel})` : `2P (${winner})`;
+      const roundsRecord =
+        winner === 'P1' ? `${hud.p1Wins}-${hud.p2Wins}` : `${hud.p2Wins}-${hud.p1Wins}`;
+
+      const newEntry: LeaderboardEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        playerName: finalName,
+        score: hud.winnerScore,
+        fighter: winnerFighter,
+        opponent: opponentFighter,
+        mode: modeLabel,
+        roundsRecord,
+        maxCombo: hud.winnerMaxCombo,
+        perfectRounds: hud.winnerPerfectRounds,
+        createdAt: Date.now(),
+      };
+
+      setLeaderboard((prev) => {
+        const next = sortLeaderboardEntries([...prev, newEntry]);
+        const idx = next.findIndex((item) => item.id === newEntry.id);
+        setSavedRank(idx >= 0 ? idx + 1 : null);
+        return next;
+      });
+      setWinnerNameInput(finalName);
+      setSavedEntryId(newEntry.id);
+      setScoreSubmitted(true);
+    },
+    [
+      difficulty,
+      hud.matchWinner,
+      hud.p1Wins,
+      hud.p2Wins,
+      hud.winnerMaxCombo,
+      hud.winnerPerfectRounds,
+      hud.winnerScore,
+      mode,
+      scoreSubmitted,
+      winnerNameInput,
+    ]
+  );
+
+  const handleClearLeaderboard = useCallback(() => {
+    if (!confirmClearBoard) {
+      setConfirmClearBoard(true);
+      return;
+    }
+    setLeaderboard([]);
+    setMatchRecord(DEFAULT_MATCH_RECORD);
+    setSavedEntryId(null);
+    setSavedRank(null);
+    setConfirmClearBoard(false);
+  }, [confirmClearBoard]);
+
+  const resetAllBindings = useCallback(() => {
+    setListeningTarget(null);
+    setKeyBindings(DEFAULT_KEY_BINDINGS);
+    setTouchPrefs(DEFAULT_TOUCH_PREFS);
+  }, []);
+
+  // Keyboard Listeners (custom key rebinding + fighting controls)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -755,13 +1200,64 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       }
 
       const code = e.code;
+
+      // Capture custom keybinding when listening inside the Customize Keys modal
+      if (listeningTarget) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (code === 'Escape') {
+          setListeningTarget(null);
+          return;
+        }
+        setKeyBindings((prev) => {
+          const playerMap = { ...prev[listeningTarget.player] };
+          const oldCode = playerMap[listeningTarget.action];
+          // If another action on the same player already uses this key, swap them cleanly
+          (Object.keys(playerMap) as ControlAction[]).forEach((act) => {
+            if (act !== listeningTarget.action && playerMap[act] === code) {
+              playerMap[act] = oldCode;
+            }
+          });
+          playerMap[listeningTarget.action] = code;
+          return {
+            ...prev,
+            [listeningTarget.player]: playerMap,
+          };
+        });
+        setListeningTarget(null);
+        return;
+      }
+
+      // Close controls or leaderboard modal on Escape
+      if (showControlsModal && code === 'Escape') {
+        e.preventDefault();
+        setShowControlsModal(false);
+        return;
+      }
+
+      if (showLeaderboardModal && code === 'Escape') {
+        e.preventDefault();
+        setShowLeaderboardModal(false);
+        setConfirmClearBoard(false);
+        return;
+      }
+
       keysRef.current[code] = true;
 
-      if (
-        matchStateRef.current === 'FIGHTING' &&
-        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)
-      ) {
-        e.preventDefault();
+      if (matchStateRef.current === 'FIGHTING') {
+        const kb = keyBindingsRef.current;
+        const boundCodes = new Set([
+          ...Object.values(kb.p1),
+          ...Object.values(kb.p2),
+          'ArrowUp',
+          'ArrowDown',
+          'ArrowLeft',
+          'ArrowRight',
+          'Space',
+        ]);
+        if (boundCodes.has(code)) {
+          e.preventDefault();
+        }
       }
 
       if (code === 'Escape' && (matchStateRef.current === 'FIGHTING' || matchStateRef.current === 'PAUSED')) {
@@ -780,7 +1276,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [togglePause]);
+  }, [listeningTarget, showControlsModal, showLeaderboardModal, togglePause]);
 
   // Helper to trigger attack on a fighter
   const triggerAttack = useCallback(
@@ -876,6 +1372,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     ) => {
       if (defender.invulnTimer > 0 || defender.action === 'ko') return;
 
+      const attackerIsP1 = attacker === p1Ref.current;
       const blocked = defender.isBlocking && defender.y >= GROUND_Y - 4;
       if (blocked) {
         const chip = Math.max(1, Math.round(damage * 0.2));
@@ -883,6 +1380,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         defender.vx = attacker.facing * (knockback * 0.65);
         defender.energy = Math.min(MAX_ENERGY, defender.energy + 8);
         attacker.energy = Math.min(MAX_ENERGY, attacker.energy + 5);
+        // Reward clean defensive guard
+        if (attackerIsP1) {
+          p2ScoreRef.current += 40;
+        } else {
+          p1ScoreRef.current += 40;
+        }
         hitStopRef.current = 3;
         playSfx('block');
         spawnSparks(hitX, hitY, '#38bdf8', 8, 4);
@@ -905,6 +1408,20 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       attacker.energy = Math.min(MAX_ENERGY, attacker.energy + (isHeavy ? 16 : 11));
       defender.energy = Math.min(MAX_ENERGY, defender.energy + 9);
 
+      const hitPoints =
+        damage * 15 + (attacker.comboCount > 1 ? (attacker.comboCount - 1) * 120 : 0) + (isHeavy ? 100 : 0);
+      if (attackerIsP1) {
+        p1ScoreRef.current += hitPoints;
+        if (attacker.comboCount > p1MaxComboRef.current) {
+          p1MaxComboRef.current = attacker.comboCount;
+        }
+      } else {
+        p2ScoreRef.current += hitPoints;
+        if (attacker.comboCount > p2MaxComboRef.current) {
+          p2MaxComboRef.current = attacker.comboCount;
+        }
+      }
+
       hitStopRef.current = isHeavy ? 6 : 3;
       shakeRef.current = isHeavy ? 9 : 4;
       playSfx(isHeavy ? 'heavyHit' : 'hit');
@@ -921,9 +1438,17 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       if (winner === 'P1') {
         p1WinsRef.current += 1;
         p1Ref.current.action = 'victory';
+        const isPerfect = p1Ref.current.hp >= MAX_HP;
+        if (isPerfect) p1PerfectRef.current += 1;
+        p1ScoreRef.current +=
+          1000 + Math.ceil(p1Ref.current.hp) * 15 + timerRef.current * 10 + (isPerfect ? 1500 : 0);
       } else if (winner === 'P2') {
         p2WinsRef.current += 1;
         p2Ref.current.action = 'victory';
+        const isPerfect = p2Ref.current.hp >= MAX_HP;
+        if (isPerfect) p2PerfectRef.current += 1;
+        p2ScoreRef.current +=
+          1000 + Math.ceil(p2Ref.current.hp) * 15 + timerRef.current * 10 + (isPerfect ? 1500 : 0);
       }
 
       playSfx('ko');
@@ -937,6 +1462,55 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             : p2WinsRef.current > p1WinsRef.current
             ? 'P2'
             : 'DRAW';
+
+        // Apply CPU difficulty multiplier to Player 1 score in CPU mode
+        if (modeRef.current === 'cpu') {
+          const multiplier =
+            difficultyRef.current === 'master'
+              ? 1.6
+              : difficultyRef.current === 'fighter'
+              ? 1.25
+              : 1.0;
+          p1ScoreRef.current = Math.round(p1ScoreRef.current * multiplier);
+        }
+
+        const winnerScore =
+          finalWinner === 'P2' ? p2ScoreRef.current : p1ScoreRef.current;
+        const winnerMaxCombo =
+          finalWinner === 'P2' ? p2MaxComboRef.current : p1MaxComboRef.current;
+        const winnerPerfectRounds =
+          finalWinner === 'P2' ? p2PerfectRef.current : p1PerfectRef.current;
+
+        // Update persistent local match record
+        setMatchRecord((prev) => {
+          if (modeRef.current === 'cpu') {
+            return {
+              wins: prev.wins + (finalWinner === 'P1' ? 1 : 0),
+              losses: prev.losses + (finalWinner === 'P2' ? 1 : 0),
+              draws: prev.draws + (finalWinner === 'DRAW' ? 1 : 0),
+              bestScore:
+                finalWinner === 'P1'
+                  ? Math.max(prev.bestScore, p1ScoreRef.current)
+                  : prev.bestScore,
+              bestCombo: Math.max(prev.bestCombo, p1MaxComboRef.current),
+            };
+          }
+          return {
+            wins: prev.wins + (finalWinner === 'P1' || finalWinner === 'P2' ? 1 : 0),
+            losses: prev.losses,
+            draws: prev.draws + (finalWinner === 'DRAW' ? 1 : 0),
+            bestScore:
+              finalWinner === 'P1' || finalWinner === 'P2'
+                ? Math.max(prev.bestScore, winnerScore)
+                : prev.bestScore,
+            bestCombo: Math.max(prev.bestCombo, p1MaxComboRef.current, p2MaxComboRef.current),
+          };
+        });
+
+        setScoreSubmitted(false);
+        setSavedRank(null);
+        setSavedEntryId(null);
+
         matchStateRef.current = 'MATCH_OVER';
         setMatchState('MATCH_OVER');
         syncHud({
@@ -948,6 +1522,9 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               : 'DOUBLE K.O.',
           bannerSub: reason,
           matchWinner: finalWinner,
+          winnerScore,
+          winnerMaxCombo,
+          winnerPerfectRounds,
         });
       } else {
         matchStateRef.current = 'ROUND_OVER';
@@ -1554,25 +2131,38 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             }
           }
 
-          // P1 Controls: WASD + F (Punch), G (Kick), H (Special), R (Super), Shift/E (Guard)
-          const p1Left = isPressed('KeyA') || (modeRef.current === 'cpu' && isPressed('ArrowLeft'));
-          const p1Right = isPressed('KeyD') || (modeRef.current === 'cpu' && isPressed('ArrowRight'));
-          const p1Jump = isPressed('KeyW') || (modeRef.current === 'cpu' && isPressed('ArrowUp'));
-          const p1Crouch = isPressed('KeyS') || (modeRef.current === 'cpu' && isPressed('ArrowDown'));
-          const p1Guard = isPressed('ShiftLeft') || isPressed('KeyE');
+          // P1 Controls: Customized keyboard bindings + dedicated mobile/tablet touch inputs
+          const p1Keys = keyBindingsRef.current.p1;
+          const p1BoundSet = new Set(Object.values(p1Keys));
+          const p1Left =
+            Boolean(keysRef.current[p1Keys.left]) ||
+            Boolean(touchKeysRef.current['touch_p1_left']) ||
+            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowLeft') && Boolean(keysRef.current['ArrowLeft']));
+          const p1Right =
+            Boolean(keysRef.current[p1Keys.right]) ||
+            Boolean(touchKeysRef.current['touch_p1_right']) ||
+            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowRight') && Boolean(keysRef.current['ArrowRight']));
+          const p1Jump =
+            Boolean(keysRef.current[p1Keys.jump]) ||
+            Boolean(touchKeysRef.current['touch_p1_jump']) ||
+            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowUp') && Boolean(keysRef.current['ArrowUp']));
+          const p1Crouch =
+            Boolean(keysRef.current[p1Keys.crouch]) ||
+            Boolean(touchKeysRef.current['touch_p1_crouch']) ||
+            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowDown') && Boolean(keysRef.current['ArrowDown']));
+          const p1Guard =
+            Boolean(keysRef.current[p1Keys.guard]) || Boolean(touchKeysRef.current['touch_p1_guard']);
 
-          if (isPressed('KeyF') || isPressed('KeyJ')) {
-            if (modeRef.current === 'cpu' || isPressed('KeyF')) {
-              triggerAttack(p1Ref.current, 1, 'punch');
-            }
+          if (keysRef.current[p1Keys.punch]) {
+            triggerAttack(p1Ref.current, 1, 'punch');
           }
-          if (isPressed('KeyG') || (modeRef.current === 'cpu' && isPressed('KeyK'))) {
+          if (keysRef.current[p1Keys.kick]) {
             triggerAttack(p1Ref.current, 1, 'kick');
           }
-          if (isPressed('KeyH') || (modeRef.current === 'cpu' && isPressed('KeyL'))) {
+          if (keysRef.current[p1Keys.special]) {
             triggerAttack(p1Ref.current, 1, 'special');
           }
-          if (isPressed('KeyR') || (modeRef.current === 'cpu' && isPressed('Space'))) {
+          if (keysRef.current[p1Keys.super]) {
             triggerAttack(p1Ref.current, 1, 'super');
           }
 
@@ -1587,7 +2177,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             1
           );
 
-          // P2 Controls: Either CPU AI or Local 2P (Arrows + J/K/L/U)
+          // P2 Controls: Either CPU AI or Local 2P (customized P2 bindings + tablet P2 touch)
           if (modeRef.current === 'cpu') {
             const aiMove = runCpuAi(p2Ref.current, p1Ref.current);
             updateFighterPhysics(
@@ -1601,16 +2191,22 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               2
             );
           } else {
-            const p2Left = isPressed('ArrowLeft');
-            const p2Right = isPressed('ArrowRight');
-            const p2Jump = isPressed('ArrowUp');
-            const p2Crouch = isPressed('ArrowDown');
-            const p2Guard = isPressed('ShiftRight') || isPressed('KeyO');
+            const p2Keys = keyBindingsRef.current.p2;
+            const p2Left =
+              Boolean(keysRef.current[p2Keys.left]) || Boolean(touchKeysRef.current['touch_p2_left']);
+            const p2Right =
+              Boolean(keysRef.current[p2Keys.right]) || Boolean(touchKeysRef.current['touch_p2_right']);
+            const p2Jump =
+              Boolean(keysRef.current[p2Keys.jump]) || Boolean(touchKeysRef.current['touch_p2_jump']);
+            const p2Crouch =
+              Boolean(keysRef.current[p2Keys.crouch]) || Boolean(touchKeysRef.current['touch_p2_crouch']);
+            const p2Guard =
+              Boolean(keysRef.current[p2Keys.guard]) || Boolean(touchKeysRef.current['touch_p2_guard']);
 
-            if (isPressed('KeyJ')) triggerAttack(p2Ref.current, 2, 'punch');
-            if (isPressed('KeyK')) triggerAttack(p2Ref.current, 2, 'kick');
-            if (isPressed('KeyL')) triggerAttack(p2Ref.current, 2, 'special');
-            if (isPressed('KeyU')) triggerAttack(p2Ref.current, 2, 'super');
+            if (keysRef.current[p2Keys.punch]) triggerAttack(p2Ref.current, 2, 'punch');
+            if (keysRef.current[p2Keys.kick]) triggerAttack(p2Ref.current, 2, 'kick');
+            if (keysRef.current[p2Keys.special]) triggerAttack(p2Ref.current, 2, 'special');
+            if (keysRef.current[p2Keys.super]) triggerAttack(p2Ref.current, 2, 'super');
 
             updateFighterPhysics(
               p2Ref.current,
@@ -1739,18 +2335,39 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const handleJoystick = useCallback(
     (player: 1 | 2, dirs: { left: boolean; right: boolean; up: boolean; down: boolean }) => {
       if (player === 1) {
-        touchKeysRef.current['KeyA'] = dirs.left;
-        touchKeysRef.current['KeyD'] = dirs.right;
-        touchKeysRef.current['KeyW'] = dirs.up;
-        touchKeysRef.current['KeyS'] = dirs.down;
+        touchKeysRef.current['touch_p1_left'] = dirs.left;
+        touchKeysRef.current['touch_p1_right'] = dirs.right;
+        touchKeysRef.current['touch_p1_jump'] = dirs.up;
+        touchKeysRef.current['touch_p1_crouch'] = dirs.down;
       } else {
-        touchKeysRef.current['ArrowLeft'] = dirs.left;
-        touchKeysRef.current['ArrowRight'] = dirs.right;
-        touchKeysRef.current['ArrowUp'] = dirs.up;
-        touchKeysRef.current['ArrowDown'] = dirs.down;
+        touchKeysRef.current['touch_p2_left'] = dirs.left;
+        touchKeysRef.current['touch_p2_right'] = dirs.right;
+        touchKeysRef.current['touch_p2_jump'] = dirs.up;
+        touchKeysRef.current['touch_p2_crouch'] = dirs.down;
       }
     },
     []
+  );
+
+  // Visual touch cursor tracker exclusively for Android, iOS & Tablet users (never active on computer)
+  const syncTouchCursors = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!isMobileOrTablet || !touchPrefs.showCursor) return;
+      const el = cabinetRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const points: Array<{ id: number; x: number; y: number }> = [];
+      for (let i = 0; i < e.touches.length; i++) {
+        const t = e.touches[i];
+        points.push({
+          id: t.identifier,
+          x: t.clientX - rect.left,
+          y: t.clientY - rect.top,
+        });
+      }
+      setTouchCursors(points);
+    },
+    [isMobileOrTablet, touchPrefs.showCursor]
   );
 
   const fireTouchAttack = useCallback(
@@ -1770,18 +2387,48 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const showRotateOverlay =
     isFullscreen && isPortrait && isPhoneViewport && !dismissRotatePrompt;
 
+  // Responsive touch pad sizing for Android, iOS & Tablet
+  const joystickScale =
+    touchPrefs.scale === 'compact' ? 0.86 : touchPrefs.scale === 'large' ? 1.14 : 1;
+  const actionBtnSizeClass =
+    touchPrefs.scale === 'compact'
+      ? 'w-[50px] h-[50px] sm:w-[58px] sm:h-[58px] text-[10px]'
+      : touchPrefs.scale === 'large'
+      ? 'w-[66px] h-[66px] sm:w-[74px] sm:h-[74px] text-xs'
+      : 'w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] text-[11px]';
+
   return (
     <div className="space-y-4">
       {/* Arcade Cabinet Container (Transitions smoothly to Fullscreen Theater on Start Fight) */}
       <div
         id="street-fighter-cabinet"
         ref={cabinetRef}
+        onTouchStart={isMobileOrTablet ? syncTouchCursors : undefined}
+        onTouchMove={isMobileOrTablet ? syncTouchCursors : undefined}
+        onTouchEnd={isMobileOrTablet ? syncTouchCursors : undefined}
+        onTouchCancel={isMobileOrTablet ? () => setTouchCursors([]) : undefined}
         className={
           isFullscreen
             ? 'sf-fullscreen fixed inset-0 z-[100] w-screen h-[100dvh] bg-black flex flex-col justify-between overflow-hidden touch-none select-none'
-            : 'w-full rounded-2xl bg-zinc-950 border border-zinc-850 overflow-hidden shadow-2xl shadow-black/70'
+            : 'relative w-full rounded-2xl bg-zinc-950 border border-zinc-850 overflow-hidden shadow-2xl shadow-black/70'
         }
       >
+        {/* Android / iOS / Tablet Visual Touch Cursor Overlay (Never rendered on Computer) */}
+        {isMobileOrTablet && touchPrefs.showCursor && touchCursors.length > 0 && (
+          <div className="pointer-events-none absolute inset-0 z-[60] overflow-hidden" aria-hidden="true">
+            {touchCursors.map((pt) => (
+              <div
+                key={pt.id}
+                style={{
+                  transform: `translate3d(${pt.x - 22}px, ${pt.y - 22}px, 0)`,
+                }}
+                className="absolute top-0 left-0 w-11 h-11 rounded-full border-2 border-amber-400/90 bg-amber-400/15 shadow-[0_0_16px_rgba(251,191,36,0.45)] flex items-center justify-center"
+              >
+                <span className="w-2 h-2 rounded-full bg-white shadow-sm" />
+              </div>
+            ))}
+          </div>
+        )}
         {/* Top Fighter HUD Bar */}
         <div
           className={`bg-zinc-950/95 border-b border-zinc-900 shrink-0 ${
@@ -1807,9 +2454,16 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     ))}
                   </div>
                 </div>
-                <span className="text-zinc-300 tabular-nums whitespace-nowrap">
-                  {hud.p1Hp}/{MAX_HP}
-                </span>
+                <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                  {hud.p1Score > 0 && (
+                    <span className="hidden sm:inline text-[10px] text-amber-400">
+                      {hud.p1Score.toLocaleString()} PTS
+                    </span>
+                  )}
+                  <span className="text-zinc-300">
+                    {hud.p1Hp}/{MAX_HP}
+                  </span>
+                </div>
               </div>
 
               {/* P1 Health Bar */}
@@ -1863,19 +2517,43 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     {matchState === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                   </button>
                 )}
-                {isFullscreen && !isPortrait && (
+                {isMobileOrTablet && isFullscreen && !isPortrait && (
                   <button
                     type="button"
                     onClick={() => setShowTouchOverlay((prev) => !prev)}
                     className={`p-1.5 rounded hover:bg-zinc-800 transition-colors cursor-pointer ${
                       showTouchOverlay ? 'text-sky-400' : 'text-zinc-500'
                     }`}
-                    title={showTouchOverlay ? 'Hide touch arcade pad' : 'Show touch arcade pad'}
-                    aria-label={showTouchOverlay ? 'Hide touch arcade pad' : 'Show touch arcade pad'}
+                    title={showTouchOverlay ? 'Hide touch controls' : 'Show touch controls'}
+                    aria-label={showTouchOverlay ? 'Hide touch controls' : 'Show touch controls'}
                   >
                     <Gamepad2 className="w-3.5 h-3.5" />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={openLeaderboard}
+                  id="street-fighter-leaderboard-btn"
+                  className="p-1.5 rounded hover:bg-zinc-800 text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+                  title="Local Leaderboard & Match Records"
+                  aria-label="Local Leaderboard & Match Records"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={openControlsCustomizer}
+                  id="street-fighter-keys-btn"
+                  className="p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  title="Customize Movement & Fighting Keys"
+                  aria-label="Customize Movement & Fighting Keys"
+                >
+                  {isMobileOrTablet ? (
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  ) : (
+                    <Keyboard className="w-3.5 h-3.5" />
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => (isFullscreen ? void exitFullscreen() : void enterFullscreen(true))}
@@ -1892,9 +2570,16 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             {/* P2 Info & Health */}
             <div className="flex-1 min-w-0 space-y-1">
               <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono">
-                <span className="text-zinc-300 tabular-nums whitespace-nowrap">
-                  {hud.p2Hp}/{MAX_HP}
-                </span>
+                <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                  <span className="text-zinc-300">
+                    {hud.p2Hp}/{MAX_HP}
+                  </span>
+                  {hud.p2Score > 0 && mode === '2p' && (
+                    <span className="hidden sm:inline text-[10px] text-amber-400">
+                      {hud.p2Score.toLocaleString()} PTS
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <div className="flex items-center gap-1" aria-label={`Player 2 rounds won: ${hud.p2Wins}`}>
                     {[0, 1].map((orb) => (
@@ -1975,22 +2660,26 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             </div>
           )}
 
-          {/* Fullscreen Landscape Semi-Transparent Touch Arcade Overlay (Phone & Tablet) */}
-          {isFullscreen && !isPortrait && isActiveCombat && (showTouchOverlay || isTouchDevice) && (
-            <div className="absolute inset-x-0 bottom-0 p-3 sm:p-5 flex items-end justify-between pointer-events-none z-20">
+          {/* Fullscreen Landscape Semi-Transparent Touch Arcade Overlay (Android, iOS & Tablet ONLY) */}
+          {isMobileOrTablet && isFullscreen && !isPortrait && isActiveCombat && showTouchOverlay && (
+            <div
+              className={`absolute inset-x-0 bottom-0 p-3 sm:p-5 flex items-end justify-between pointer-events-none z-20 ${
+                mode === 'cpu' && touchPrefs.swapSides ? 'flex-row-reverse' : 'flex-row'
+              }`}
+            >
               {mode === 'cpu' ? (
                 <>
-                  {/* Left Thumb Zone: Virtual Joystick + Guard */}
+                  {/* Movement Thumb Zone: Virtual Joystick + Guard */}
                   <div className="flex items-end gap-2.5 sm:gap-4 pointer-events-auto">
                     <VirtualJoystick
-                      size={isPhoneViewport ? 104 : 124}
+                      size={Math.round((isPhoneViewport ? 104 : 124) * joystickScale)}
                       label="MOVE"
                       accentClass="border-zinc-500/80"
                       onDirectionChange={(dirs) => handleJoystick(1, dirs)}
                     />
                     <button
                       type="button"
-                      {...bindHold('ShiftLeft')}
+                      {...bindHold('touch_p1_guard')}
                       className="min-w-[54px] min-h-[54px] px-3 rounded-full bg-zinc-950/75 active:bg-sky-600/80 border-2 border-sky-400/70 text-sky-200 text-[11px] font-mono font-bold flex flex-col items-center justify-center gap-0.5 backdrop-blur-sm touch-none select-none active:scale-95 transition-transform shadow-lg"
                       aria-label="Guard"
                     >
@@ -1999,7 +2688,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     </button>
                   </div>
 
-                  {/* Right Thumb Zone: Classic 4-Button Street Fighter Arcade Cluster */}
+                  {/* Attack Thumb Zone: Classic 4-Button Street Fighter Arcade Cluster */}
                   <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pointer-events-auto">
                     <button
                       type="button"
@@ -2009,7 +2698,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                         fireTouchAttack(1, 'special');
                       }}
                       onContextMenu={(e) => e.preventDefault()}
-                      className={`w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-full border-2 font-mono text-[11px] font-bold flex flex-col items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg ${
+                      className={`${actionBtnSizeClass} rounded-full border-2 font-mono font-bold flex flex-col items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg ${
                         hud.p1Energy >= 25
                           ? 'bg-sky-950/75 border-sky-400 text-sky-200 active:bg-sky-500 active:text-black'
                           : 'bg-zinc-950/60 border-zinc-700 text-zinc-500'
@@ -2029,7 +2718,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       }}
                       onContextMenu={(e) => e.preventDefault()}
                       disabled={hud.p1Energy < MAX_ENERGY}
-                      className={`w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-full border-2 font-mono text-[11px] font-extrabold flex flex-col items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg ${
+                      className={`${actionBtnSizeClass} rounded-full border-2 font-mono font-extrabold flex flex-col items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg ${
                         hud.p1Energy >= MAX_ENERGY
                           ? 'bg-white/95 border-amber-400 text-black shadow-amber-400/40'
                           : 'bg-zinc-950/60 border-zinc-800 text-zinc-600'
@@ -2048,7 +2737,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                         fireTouchAttack(1, 'punch');
                       }}
                       onContextMenu={(e) => e.preventDefault()}
-                      className="w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-full bg-zinc-900/80 active:bg-white active:text-black border-2 border-zinc-300/80 text-white font-mono text-xs font-extrabold flex items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg"
+                      className={`${actionBtnSizeClass} rounded-full bg-zinc-900/80 active:bg-white active:text-black border-2 border-zinc-300/80 text-white font-mono font-extrabold flex items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg`}
                       aria-label="Punch"
                     >
                       PUNCH
@@ -2062,7 +2751,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                         fireTouchAttack(1, 'kick');
                       }}
                       onContextMenu={(e) => e.preventDefault()}
-                      className="w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] rounded-full bg-amber-950/80 active:bg-amber-400 active:text-black border-2 border-amber-400/90 text-amber-200 font-mono text-xs font-extrabold flex items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg"
+                      className={`${actionBtnSizeClass} rounded-full bg-amber-950/80 active:bg-amber-400 active:text-black border-2 border-amber-400/90 text-amber-200 font-mono font-extrabold flex items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg`}
                       aria-label="Kick"
                     >
                       KICK
@@ -2296,7 +2985,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   </div>
                 </div>
 
-                {/* Start Fight CTA (Auto-enters Fullscreen & attempts Landscape rotation on phones) */}
+                {/* Start Fight CTA + Customize Keys + Leaderboard */}
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
@@ -2307,13 +2996,29 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     <Swords className="w-4 h-4" />
                     <span>Start Fight (Fullscreen)</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={openLeaderboard}
+                    className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 font-mono text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>Leaderboard</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openControlsCustomizer}
+                    className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Keyboard className="w-3.5 h-3.5" />
+                    <span>Customize Keys</span>
+                  </button>
                 </div>
               </div>
             </div>
           )}
 
           {/* Paused Overlay */}
-          {matchState === 'PAUSED' && (
+          {matchState === 'PAUSED' && !showControlsModal && !showLeaderboardModal && (
             <div className="absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 z-30 p-4">
               <h4 className="text-2xl font-bold font-mono text-white">Paused</h4>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -2324,6 +3029,22 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                 >
                   <Play className="w-3.5 h-3.5 fill-black" />
                   <span>Resume</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openLeaderboard}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-amber-300 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>Leaderboard</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openControlsCustomizer}
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Keyboard className="w-3.5 h-3.5" />
+                  <span>Customize Keys</span>
                 </button>
                 <button
                   type="button"
@@ -2349,54 +3070,135 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             </div>
           )}
 
-          {/* Match Over Victory Modal */}
-          {matchState === 'MATCH_OVER' && (
-            <div className="absolute inset-0 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center space-y-4 z-30">
-              <Trophy className="w-9 h-9 text-amber-400" />
-              <div className="space-y-1">
-                <div className="text-2xl sm:text-3xl font-extrabold font-mono text-white">
-                  {hud.bannerText}
-                </div>
-                <div className="text-xs font-mono text-zinc-400">
-                  Final Score: {p1Preset.name} {hud.p1Wins} – {hud.p2Wins} {p2Preset.name}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={startMatch}
-                  className="min-h-[44px] px-5 py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Play Again</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    matchStateRef.current = 'TITLE_MENU';
-                    setMatchState('TITLE_MENU');
-                  }}
-                  className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono text-xs cursor-pointer"
-                >
-                  Change Fighters
-                </button>
-                {isFullscreen && (
-                  <button
-                    type="button"
-                    onClick={() => void exitFullscreen()}
-                    className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-mono text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Minimize2 className="w-3.5 h-3.5" />
-                    <span>Exit Fullscreen</span>
-                  </button>
-                )}
-              </div>
+          {/* Match Over Victory Modal (with Winner Name Entry for Local Leaderboard) */}
+          {matchState === 'MATCH_OVER' && !showLeaderboardModal && (
+            <div className="absolute inset-0 bg-black/88 backdrop-blur-sm flex flex-col items-center justify-center p-4 sm:p-6 text-center z-30 overflow-y-auto">
+              {(() => {
+                const canSubmitScore =
+                  hud.matchWinner === 'P1' || (mode === '2p' && hud.matchWinner === 'P2');
+                const winnerTag = hud.matchWinner === 'P2' ? 'Player 2' : 'Player 1';
+                return (
+                  <div className="w-full max-w-md space-y-3.5 my-auto">
+                    <div className="flex flex-col items-center space-y-1">
+                      <Trophy className="w-8 h-8 text-amber-400" />
+                      <div className="text-xl sm:text-3xl font-extrabold font-mono text-white leading-tight">
+                        {hud.bannerText}
+                      </div>
+                      <div className="text-xs font-mono text-zinc-400 tabular-nums">
+                        {p1Preset.name} {hud.p1Wins} – {hud.p2Wins} {p2Preset.name}
+                        {' · '}
+                        <span className="text-amber-400 font-bold">
+                          {hud.winnerScore.toLocaleString()} PTS
+                        </span>
+                        {hud.winnerMaxCombo >= 2 && ` · ${hud.winnerMaxCombo}x Max Combo`}
+                        {hud.winnerPerfectRounds > 0 &&
+                          ` · ${hud.winnerPerfectRounds} Perfect`}
+                      </div>
+                    </div>
+
+                    {canSubmitScore ? (
+                      scoreSubmitted ? (
+                        <div className="p-3 rounded-xl bg-zinc-900/90 border border-emerald-500/40 text-xs font-mono space-y-1">
+                          <div className="inline-flex items-center gap-1.5 text-emerald-400 font-semibold">
+                            <Check className="w-3.5 h-3.5" />
+                            <span>
+                              Saved to Leaderboard
+                              {savedRank ? ` · Ranked #${savedRank}` : ''}
+                            </span>
+                          </div>
+                          <div className="text-zinc-300 tabular-nums">
+                            {winnerNameInput} · {hud.winnerScore.toLocaleString()} pts
+                          </div>
+                        </div>
+                      ) : (
+                        <form
+                          onSubmit={handleSaveLeaderboardScore}
+                          className="p-3 sm:p-3.5 rounded-xl bg-zinc-900/95 border border-zinc-800 space-y-2.5 text-left"
+                        >
+                          <label
+                            htmlFor="sf-leaderboard-name-input"
+                            className="block text-[11px] font-mono text-zinc-300"
+                          >
+                            {mode === '2p'
+                              ? `${winnerTag} Victory — Enter your name for the leaderboard`
+                              : 'Victory! Enter your name to save your score'}
+                          </label>
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <input
+                              id="sf-leaderboard-name-input"
+                              type="text"
+                              value={winnerNameInput}
+                              onChange={(e) => setWinnerNameInput(e.target.value)}
+                              maxLength={18}
+                              placeholder="Enter your name"
+                              autoComplete="nickname"
+                              className="sf-dark-input flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-white placeholder-zinc-500 text-xs font-mono focus:outline-none focus:border-amber-400"
+                            />
+                            <button
+                              type="submit"
+                              className="min-h-[42px] px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <Trophy className="w-3.5 h-3.5" />
+                              <span>Save Score</span>
+                            </button>
+                          </div>
+                        </form>
+                      )
+                    ) : (
+                      <div className="text-[11px] font-mono text-zinc-400">
+                        {hud.matchWinner === 'DRAW'
+                          ? 'Double K.O. — Win a match to submit your score to the leaderboard.'
+                          : 'Defeat the CPU to submit your score to the leaderboard.'}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={startMatch}
+                        className="min-h-[44px] px-5 py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Play Again</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openLeaderboard}
+                        className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 font-mono text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trophy className="w-3.5 h-3.5" />
+                        <span>Leaderboard</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          matchStateRef.current = 'TITLE_MENU';
+                          setMatchState('TITLE_MENU');
+                        }}
+                        className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono text-xs cursor-pointer"
+                      >
+                        Change Fighters
+                      </button>
+                      {isFullscreen && (
+                        <button
+                          type="button"
+                          onClick={() => void exitFullscreen()}
+                          className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-mono text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Minimize2 className="w-3.5 h-3.5" />
+                          <span>Exit Fullscreen</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
 
-        {/* Fullscreen Portrait Handheld Controller Deck (for phone users playing in portrait) */}
-        {isFullscreen && isPortrait && (
+        {/* Fullscreen Portrait Handheld Controller Deck (Android, iOS & Tablet ONLY) */}
+        {isMobileOrTablet && isFullscreen && isPortrait && (
           <div className="px-4 py-4 pb-6 bg-zinc-950 border-t border-zinc-900 shrink-0 space-y-3">
             <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
               <span>Handheld Touch Deck</span>
@@ -2410,18 +3212,22 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
-              {/* Left Thumb: Virtual Arcade Joystick + Guard */}
+            <div
+              className={`flex items-center justify-between gap-3 ${
+                touchPrefs.swapSides ? 'flex-row-reverse' : 'flex-row'
+              }`}
+            >
+              {/* Movement Thumb: Virtual Arcade Joystick + Guard */}
               <div className="flex flex-col items-center gap-2">
                 <VirtualJoystick
-                  size={112}
+                  size={Math.round(112 * joystickScale)}
                   label="MOVE"
                   accentClass="border-zinc-600"
                   onDirectionChange={(dirs) => handleJoystick(1, dirs)}
                 />
                 <button
                   type="button"
-                  {...bindHold('ShiftLeft')}
+                  {...bindHold('touch_p1_guard')}
                   className="min-h-[44px] px-4 rounded-full bg-zinc-900 active:bg-sky-500 active:text-black border border-sky-500/70 text-sky-300 text-xs font-mono font-semibold inline-flex items-center gap-1.5 touch-none select-none"
                 >
                   <Shield className="w-3.5 h-3.5" />
@@ -2429,7 +3235,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                 </button>
               </div>
 
-              {/* Right Thumb: 4-Button Street Fighter Cluster */}
+              {/* Attack Thumb: 4-Button Street Fighter Cluster */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -2437,11 +3243,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     e.preventDefault();
                     fireTouchAttack(1, 'special');
                   }}
-                  className={`w-[64px] h-[64px] rounded-full border-2 font-mono text-xs font-bold flex flex-col items-center justify-center touch-none select-none active:scale-90 transition-transform ${
-                    hud.p1Energy >= 25
-                      ? 'bg-sky-950/90 border-sky-400 text-sky-200'
-                      : 'bg-zinc-900 border-zinc-800 text-zinc-500'
-                  }`}
+                  className="w-[64px] h-[64px] rounded-full border-2 font-mono text-xs font-bold flex flex-col items-center justify-center touch-none select-none active:scale-90 transition-transform bg-sky-950/90 border-sky-400 text-sky-200"
                 >
                   <Zap className="w-4 h-4" />
                   <span>WAVE</span>
@@ -2534,100 +3336,621 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           </div>
         )}
 
-        {/* Inline Embedded Arcade Controls + Keyboard Keymap (Hidden during Fullscreen) */}
-        {!isFullscreen && (
-          <div className="p-4 bg-zinc-950 border-t border-zinc-900 flex flex-col lg:flex-row items-center justify-between gap-4">
-            {/* Interactive Touch / Mouse Arcade Pad (Player 1) */}
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <VirtualJoystick
-                size={88}
-                label="MOVE"
-                accentClass="border-zinc-700"
-                onDirectionChange={(dirs) => handleJoystick(1, dirs)}
-              />
+        {/* Customize Fighting & Movement Keys + Mobile Touch Preferences Modal */}
+        {showControlsModal && (
+          <div
+            id="street-fighter-controls-modal"
+            className="absolute inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+          >
+            <div className="w-full max-w-2xl rounded-2xl bg-zinc-950 border border-zinc-800 shadow-2xl overflow-hidden my-auto text-left">
+              {/* Modal Header */}
+              <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Keyboard className="w-4 h-4 text-amber-400 shrink-0" />
+                  <h4 className="text-sm sm:text-base font-bold text-white truncate">
+                    Customize Movement &amp; Fighting Controls
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setListeningTarget(null);
+                    setShowControlsModal(false);
+                  }}
+                  className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Close Controls Customizer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {/* Player / Touch Tabs */}
+              <div className="px-4 sm:px-5 pt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex bg-zinc-900 p-1 rounded-lg border border-zinc-800 text-xs font-mono">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setListeningTarget(null);
+                      setControlsTab('p1');
+                    }}
+                    className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      controlsTab === 'p1' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Player 1 Keys
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setListeningTarget(null);
+                      setControlsTab('p2');
+                    }}
+                    className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      controlsTab === 'p2' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Player 2 Keys
+                  </button>
+                  {isMobileOrTablet && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setListeningTarget(null);
+                        setControlsTab('touch');
+                      }}
+                      className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                        controlsTab === 'touch' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      Touch &amp; Cursor
+                    </button>
+                  )}
+                </div>
+
+                <span className="text-[11px] font-mono text-zinc-400">
+                  {listeningTarget
+                    ? 'Press any key to assign · Esc to cancel'
+                    : 'Click any key to rebind · Saved automatically'}
+                </span>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-4 sm:p-5 max-h-[60vh] overflow-y-auto">
+                {controlsTab === 'touch' && isMobileOrTablet ? (
+                  <div className="space-y-4 font-mono text-xs">
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-zinc-900/70 border border-zinc-800">
+                      <div>
+                        <div className="text-white font-semibold">Touch Cursor Indicator</div>
+                        <div className="text-[11px] text-zinc-400 mt-0.5">
+                          Shows glowing touch ring under fingers (Android, iOS &amp; Tablet only)
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTouchPrefs((prev) => ({ ...prev, showCursor: !prev.showCursor }))
+                        }
+                        className={`min-h-[38px] px-3.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          touchPrefs.showCursor
+                            ? 'bg-white text-black border-white'
+                            : 'bg-zinc-950 text-zinc-400 border-zinc-700'
+                        }`}
+                      >
+                        {touchPrefs.showCursor ? 'On' : 'Off'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-zinc-900/70 border border-zinc-800">
+                      <div>
+                        <div className="text-white font-semibold">Swap Joystick &amp; Attack Sides</div>
+                        <div className="text-[11px] text-zinc-400 mt-0.5">
+                          Move joystick to right thumb for left-handed players
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTouchPrefs((prev) => ({ ...prev, swapSides: !prev.swapSides }))
+                        }
+                        className={`min-h-[38px] px-3.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          touchPrefs.swapSides
+                            ? 'bg-white text-black border-white'
+                            : 'bg-zinc-950 text-zinc-400 border-zinc-700'
+                        }`}
+                      >
+                        {touchPrefs.swapSides ? 'Swapped' : 'Standard'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-zinc-900/70 border border-zinc-800">
+                      <div>
+                        <div className="text-white font-semibold">Touch Button Size</div>
+                        <div className="text-[11px] text-zinc-400 mt-0.5">
+                          Adjust joystick and fighting pad scale for phone or tablet
+                        </div>
+                      </div>
+                      <div className="inline-flex bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+                        {(['compact', 'normal', 'large'] as const).map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => setTouchPrefs((prev) => ({ ...prev, scale: sz }))}
+                            className={`px-3 py-1.5 rounded-md capitalize cursor-pointer ${
+                              touchPrefs.scale === sz
+                                ? 'bg-white text-black font-semibold'
+                                : 'text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            {sz}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Movement Keys Column */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-mono font-semibold text-zinc-300 pb-1 border-b border-zinc-800">
+                        Movement Controls
+                      </div>
+                      {MOVEMENT_ACTIONS.map((item) => {
+                        const activePlayer = controlsTab === 'p2' ? 'p2' : 'p1';
+                        const isListening =
+                          listeningTarget?.player === activePlayer &&
+                          listeningTarget?.action === item.id;
+                        const currentCode = keyBindings[activePlayer][item.id];
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 py-1.5 px-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800/80"
+                          >
+                            <span className="text-xs text-zinc-200">{item.label}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setListeningTarget(
+                                  isListening ? null : { player: activePlayer, action: item.id }
+                                )
+                              }
+                              className={`min-w-[88px] min-h-[34px] px-3 py-1 rounded-md font-mono text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                                isListening
+                                  ? 'bg-amber-400 text-black border-amber-300'
+                                  : 'bg-zinc-950 hover:bg-zinc-800 text-white border-zinc-700'
+                              }`}
+                            >
+                              {isListening ? 'Press key...' : formatKeyCode(currentCode)}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Fighting Keys Column */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-mono font-semibold text-zinc-300 pb-1 border-b border-zinc-800">
+                        Fighting Controls
+                      </div>
+                      {FIGHTING_ACTIONS.map((item) => {
+                        const activePlayer = controlsTab === 'p2' ? 'p2' : 'p1';
+                        const isListening =
+                          listeningTarget?.player === activePlayer &&
+                          listeningTarget?.action === item.id;
+                        const currentCode = keyBindings[activePlayer][item.id];
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 py-1.5 px-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800/80"
+                          >
+                            <span className="text-xs text-zinc-200">{item.label}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setListeningTarget(
+                                  isListening ? null : { player: activePlayer, action: item.id }
+                                )
+                              }
+                              className={`min-w-[88px] min-h-[34px] px-3 py-1 rounded-md font-mono text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                                isListening
+                                  ? 'bg-amber-400 text-black border-amber-300'
+                                  : 'bg-zinc-950 hover:bg-zinc-800 text-white border-zinc-700'
+                              }`}
+                            >
+                              {isListening ? 'Press key...' : formatKeyCode(currentCode)}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-4 sm:px-5 py-3 border-t border-zinc-800 flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  {...bindHold('ShiftLeft')}
-                  className="min-h-[44px] px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-800 text-sky-300 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer touch-none select-none"
-                  title="Guard (Shift / E)"
+                  onClick={resetAllBindings}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>Guard</span>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Defaults</span>
                 </button>
                 <button
                   type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    fireTouchAttack(1, 'punch');
+                  onClick={() => {
+                    setListeningTarget(null);
+                    setShowControlsModal(false);
                   }}
-                  className="min-h-[44px] px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-white text-xs font-mono font-semibold cursor-pointer touch-none select-none"
-                  title="Punch (F)"
+                  className="min-h-[38px] px-5 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono cursor-pointer"
                 >
-                  Punch
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    fireTouchAttack(1, 'kick');
-                  }}
-                  className="min-h-[44px] px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-amber-300 text-xs font-mono font-semibold cursor-pointer touch-none select-none"
-                  title="Kick (G)"
-                >
-                  Kick
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    fireTouchAttack(1, 'special');
-                  }}
-                  className="min-h-[44px] px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-sky-800 text-sky-300 text-xs font-mono font-semibold inline-flex items-center gap-1 cursor-pointer touch-none select-none"
-                  title="Fireball Special (H · 25% SP)"
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>Wave</span>
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    fireTouchAttack(1, 'super');
-                  }}
-                  disabled={hud.p1Energy < MAX_ENERGY}
-                  className={`min-h-[44px] px-3.5 rounded-lg text-xs font-mono font-bold inline-flex items-center gap-1 transition-colors touch-none select-none ${
-                    hud.p1Energy >= MAX_ENERGY
-                      ? 'bg-white text-black hover:bg-zinc-200 cursor-pointer'
-                      : 'bg-zinc-900 text-zinc-600 border border-zinc-850 cursor-not-allowed'
-                  }`}
-                  title="Super Blast (R · 100% SP)"
-                >
-                  <Flame className="w-3.5 h-3.5" />
-                  <span>Super</span>
+                  Done
                 </button>
               </div>
             </div>
+          </div>
+        )}
 
-            {/* Clean Keyboard & Mobile Legend */}
+        {/* Local Storage Leaderboard & Match Records Modal (Works Inline & in Fullscreen) */}
+        {showLeaderboardModal && (
+          <div className="absolute inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+            <div className="w-full max-w-2xl rounded-2xl bg-zinc-950 border border-zinc-800 shadow-2xl overflow-hidden my-auto">
+              {/* Modal Header */}
+              <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-zinc-800">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                  <h4 className="text-sm sm:text-base font-bold text-white truncate">
+                    Arcade Leaderboard &amp; Match Record
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLeaderboardModal(false);
+                    setConfirmClearBoard(false);
+                  }}
+                  className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Close leaderboard"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Aggregate Match Record Summary Strip */}
+              <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-800/80 bg-zinc-900/40 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-300 tabular-nums">
+                <div>
+                  Record:{' '}
+                  <span className="text-emerald-400 font-semibold">{matchRecord.wins}W</span>
+                  {' · '}
+                  <span className="text-rose-400 font-semibold">{matchRecord.losses}L</span>
+                  {matchRecord.draws > 0 && (
+                    <>
+                      {' · '}
+                      <span className="text-zinc-400">{matchRecord.draws}D</span>
+                    </>
+                  )}
+                </div>
+                <div>
+                  Best Score:{' '}
+                  <span className="text-amber-400 font-semibold">
+                    {matchRecord.bestScore.toLocaleString()}
+                  </span>
+                  {' · '}
+                  Best Combo:{' '}
+                  <span className="text-white font-semibold">
+                    {matchRecord.bestCombo}x
+                  </span>
+                </div>
+              </div>
+
+              {/* Ranked Table */}
+              <div className="p-4 sm:p-5 max-h-[56vh] overflow-y-auto">
+                {leaderboard.length === 0 ? (
+                  <div className="py-10 text-center space-y-2">
+                    <Medal className="w-8 h-8 text-zinc-600 mx-auto" />
+                    <p className="text-xs font-mono text-zinc-300">No high scores recorded yet.</p>
+                    <p className="text-[11px] font-mono text-zinc-500">
+                      Win a 1v1 match and enter your name to claim the #1 spot.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse font-mono text-xs">
+                      <thead>
+                        <tr className="border-b border-zinc-800 text-[10px] text-zinc-400 uppercase tracking-wider">
+                          <th className="py-2 pr-2 font-medium">Rank</th>
+                          <th className="py-2 px-2 font-medium">Player</th>
+                          <th className="py-2 px-2 font-medium">Fighter</th>
+                          <th className="py-2 px-2 font-medium hidden sm:table-cell">Mode</th>
+                          <th className="py-2 px-2 font-medium text-center">Rounds</th>
+                          <th className="py-2 px-2 font-medium text-right hidden sm:table-cell">Combo</th>
+                          <th className="py-2 pl-2 font-medium text-right">Score</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-900">
+                        {leaderboard.map((entry, idx) => {
+                          const rank = idx + 1;
+                          const isHighlighted = savedEntryId === entry.id;
+                          const rankColor =
+                            rank === 1
+                              ? 'text-amber-400 font-bold'
+                              : rank === 2
+                              ? 'text-zinc-200 font-bold'
+                              : rank === 3
+                              ? 'text-orange-400 font-bold'
+                              : 'text-zinc-500';
+                          return (
+                            <tr
+                              key={entry.id}
+                              className={
+                                isHighlighted
+                                  ? 'bg-amber-400/10 text-white'
+                                  : 'hover:bg-zinc-900/50 text-zinc-200'
+                              }
+                            >
+                              <td className={`py-2.5 pr-2 tabular-nums ${rankColor}`}>#{rank}</td>
+                              <td className="py-2.5 px-2 font-semibold text-white max-w-[130px] truncate">
+                                {entry.playerName}
+                              </td>
+                              <td className="py-2.5 px-2 text-zinc-300 whitespace-nowrap">
+                                {entry.fighter}
+                              </td>
+                              <td className="py-2.5 px-2 text-zinc-400 whitespace-nowrap hidden sm:table-cell">
+                                {entry.mode}
+                              </td>
+                              <td className="py-2.5 px-2 text-center text-zinc-300 tabular-nums whitespace-nowrap">
+                                {entry.roundsRecord}
+                              </td>
+                              <td className="py-2.5 px-2 text-right text-zinc-400 tabular-nums hidden sm:table-cell">
+                                {entry.maxCombo}x
+                              </td>
+                              <td className="py-2.5 pl-2 text-right font-bold text-amber-400 tabular-nums whitespace-nowrap">
+                                {entry.score.toLocaleString()}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-4 sm:px-5 py-3 border-t border-zinc-800 flex items-center justify-between gap-3">
+                {leaderboard.length > 0 || matchRecord.wins + matchRecord.losses + matchRecord.draws > 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleClearLeaderboard}
+                    className={`min-h-[38px] px-3.5 py-1.5 rounded-lg border text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      confirmClearBoard
+                        ? 'bg-rose-600 border-rose-500 text-white font-semibold'
+                        : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-300'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{confirmClearBoard ? 'Confirm Clear All?' : 'Clear Records'}</span>
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-mono text-zinc-500">Saved locally on this device</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLeaderboardModal(false);
+                    setConfirmClearBoard(false);
+                  }}
+                  className="min-h-[38px] px-5 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Inline Embedded Bottom Controls Bar (Touch Pad ONLY for Android/iOS/Tablet; Keyboard + Customizer for Computer) */}
+        {!isFullscreen && (
+          <div className="p-4 bg-zinc-950 border-t border-zinc-900 flex flex-col lg:flex-row items-center justify-between gap-4">
+            {isMobileOrTablet ? (
+              /* Android, iOS & Tablet Inline Touch Pad */
+              <div
+                className={`flex flex-wrap items-center justify-center gap-3 w-full lg:w-auto ${
+                  touchPrefs.swapSides ? 'flex-row-reverse' : 'flex-row'
+                }`}
+              >
+                <VirtualJoystick
+                  size={Math.round(88 * joystickScale)}
+                  label="MOVE"
+                  accentClass="border-zinc-700"
+                  onDirectionChange={(dirs) => handleJoystick(1, dirs)}
+                />
+
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <button
+                    type="button"
+                    {...bindHold('touch_p1_guard')}
+                    className="min-h-[44px] px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-800 text-sky-300 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer touch-none select-none"
+                    title="Guard"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Guard</span>
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      fireTouchAttack(1, 'punch');
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-white text-xs font-mono font-semibold cursor-pointer touch-none select-none"
+                  >
+                    Punch
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      fireTouchAttack(1, 'kick');
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-zinc-700 text-amber-300 text-xs font-mono font-semibold cursor-pointer touch-none select-none"
+                  >
+                    Kick
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      fireTouchAttack(1, 'special');
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-700 border border-sky-800 text-sky-300 text-xs font-mono font-semibold inline-flex items-center gap-1 cursor-pointer touch-none select-none"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Wave</span>
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      fireTouchAttack(1, 'super');
+                    }}
+                    disabled={hud.p1Energy < MAX_ENERGY}
+                    className={`min-h-[44px] px-3.5 rounded-lg text-xs font-mono font-bold inline-flex items-center gap-1 transition-colors touch-none select-none ${
+                      hud.p1Energy >= MAX_ENERGY
+                        ? 'bg-white text-black hover:bg-zinc-200 cursor-pointer'
+                        : 'bg-zinc-900 text-zinc-600 border border-zinc-850 cursor-not-allowed'
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5" />
+                    <span>Super</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Computer / Desktop Clean Keyboard Action Strip (No Touch Cursor/Pad) */
+              <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
+                <button
+                  type="button"
+                  onClick={openControlsCustomizer}
+                  className="min-h-[40px] px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-white text-xs font-mono font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Keyboard className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Customize Keys</span>
+                </button>
+                <span className="text-[11px] font-mono text-zinc-400">
+                  Esc Pause · Hold away to auto-block
+                </span>
+              </div>
+            )}
+
+            {/* Dynamic Keyboard Legend Reflecting User's Custom Keys */}
             <div className="text-[11px] font-mono text-zinc-400 text-center lg:text-right space-y-1">
               <div>
-                <span className="text-zinc-200 font-semibold">P1:</span> WASD Move · F Punch · G Kick · H Wave · R Super · Shift Guard
+                <span className="text-zinc-200 font-semibold">P1:</span>{' '}
+                {formatKeyCode(keyBindings.p1.left)}/{formatKeyCode(keyBindings.p1.right)}/
+                {formatKeyCode(keyBindings.p1.jump)}/{formatKeyCode(keyBindings.p1.crouch)} Move ·{' '}
+                {formatKeyCode(keyBindings.p1.punch)} Punch · {formatKeyCode(keyBindings.p1.kick)} Kick ·{' '}
+                {formatKeyCode(keyBindings.p1.special)} Wave · {formatKeyCode(keyBindings.p1.super)} Super ·{' '}
+                {formatKeyCode(keyBindings.p1.guard)} Guard
               </div>
               {mode === '2p' ? (
                 <div>
-                  <span className="text-zinc-200 font-semibold">P2:</span> Arrows Move · J Punch · K Kick · L Wave · U Super · Tablet 2P Touch Ready
+                  <span className="text-zinc-200 font-semibold">P2:</span>{' '}
+                  {formatKeyCode(keyBindings.p2.left)}/{formatKeyCode(keyBindings.p2.right)}/
+                  {formatKeyCode(keyBindings.p2.jump)}/{formatKeyCode(keyBindings.p2.crouch)} Move ·{' '}
+                  {formatKeyCode(keyBindings.p2.punch)} Punch · {formatKeyCode(keyBindings.p2.kick)} Kick ·{' '}
+                  {formatKeyCode(keyBindings.p2.special)} Wave · {formatKeyCode(keyBindings.p2.super)} Super ·{' '}
+                  {formatKeyCode(keyBindings.p2.guard)} Guard
                 </div>
               ) : (
-                <div>
-                  Mobile &amp; Tablet: Auto Fullscreen + Landscape Rotate · Drag joystick + tap buttons · Esc Pause
-                </div>
+                isMobileOrTablet && (
+                  <div className="flex items-center justify-center lg:justify-end gap-2">
+                    <span>Touch Cursor Active · Tap Settings to customize layout or keys</span>
+                  </div>
+                )
               )}
             </div>
           </div>
         )}
       </div>
+
+      {/* Inline Local Leaderboard & Match Record Panel (Visible when not in fullscreen) */}
+      {!isFullscreen && (
+        <div
+          id="street-fighter-leaderboard-card"
+          className="rounded-xl bg-zinc-950 border border-zinc-900 p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+              <h4 className="text-xs sm:text-sm font-semibold text-white font-mono">
+                Local Leaderboard &amp; Match Record
+              </h4>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-zinc-400 tabular-nums">
+              <span>
+                {matchRecord.wins}W · {matchRecord.losses}L
+                {matchRecord.draws > 0 ? ` · ${matchRecord.draws}D` : ''} · Best{' '}
+                <strong className="text-white">{matchRecord.bestScore.toLocaleString()}</strong>
+              </span>
+              {leaderboard.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openLeaderboard}
+                  className="text-amber-400 hover:text-amber-300 font-semibold transition-colors cursor-pointer"
+                >
+                  Full Board ({leaderboard.length})
+                </button>
+              )}
+            </div>
+          </div>
+
+          {leaderboard.length === 0 ? (
+            <p className="text-xs font-mono text-zinc-400">
+              No scores saved yet. Win a 1v1 match and enter your name to rank on this device&apos;s leaderboard.
+            </p>
+          ) : (
+            <div className="divide-y divide-zinc-900 border-t border-zinc-900">
+              {leaderboard.slice(0, 5).map((entry, idx) => {
+                const rank = idx + 1;
+                const rankClass =
+                  rank === 1
+                    ? 'text-amber-400 font-bold'
+                    : rank === 2
+                    ? 'text-zinc-200 font-bold'
+                    : rank === 3
+                    ? 'text-orange-400 font-bold'
+                    : 'text-zinc-500';
+                return (
+                  <div
+                    key={entry.id}
+                    className={`py-2 flex items-center justify-between gap-3 text-xs font-mono ${
+                      savedEntryId === entry.id ? 'text-white' : 'text-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-6 shrink-0 tabular-nums ${rankClass}`}>#{rank}</span>
+                      <span className="font-semibold text-white truncate">{entry.playerName}</span>
+                      <span className="text-[11px] text-zinc-400 truncate hidden sm:inline">
+                        {entry.fighter} · {entry.roundsRecord} · {entry.mode}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                      {entry.maxCombo >= 2 && (
+                        <span className="text-[11px] text-zinc-500 hidden md:inline">
+                          {entry.maxCombo}x combo
+                        </span>
+                      )}
+                      <span className="font-bold text-amber-400">
+                        {entry.score.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

@@ -70,11 +70,12 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
   // Pro-coder Global Hotkeys: [T] Top, [I] ID Card, [P] Projects, [C] Contact
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept if user is typing in an input or textarea
+      // Don't intercept if user is typing in an input or textarea, or playing/rebinding keys in the fighting game
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLSelectElement ||
+        (window as unknown as { __sfCapturingKeys?: boolean }).__sfCapturingKeys
       ) {
         return;
       }

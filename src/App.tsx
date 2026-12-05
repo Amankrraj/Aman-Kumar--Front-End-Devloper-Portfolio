@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Volume2, VolumeX, ArrowUp } from 'lucide-react';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { Navbar } from './components/Navbar';
@@ -13,16 +13,53 @@ import { Footer } from './components/Footer';
 import { ThemeMode } from './types';
 import { playUiClick } from './utils/audioFeedback';
 
-const SmoothSection: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 12 }}
-    whileInView={{ opacity: 1, y: 0 }}
-    viewport={{ once: true, amount: 0.05 }}
-    transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-  >
-    {children}
-  </motion.div>
-);
+const SmoothSection: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    // Respect reduced-motion or environments without IntersectionObserver
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+
+    // Immediately show sections already in or above the current viewport (e.g., anchor jump or reload)
+    const rect = el.getBoundingClientRect();
+    if (rect.top <= window.innerHeight + 40) {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight) {
+            setVisible(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { threshold: 0, rootMargin: '0px 0px -32px 0px' }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={ref} className={`scroll-reveal ${visible ? 'is-visible' : ''}`}>
+      {children}
+    </div>
+  );
+};
 
 export default function App() {
   const [isLanyardExpanded, setIsLanyardExpanded] = useState(false);
@@ -145,7 +182,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className={`min-h-screen w-full overflow-x-hidden ${
+        className={`min-h-screen w-full overflow-x-clip ${
           theme === 'light'
             ? 'theme-light'
             : theme === 'slate-gray'
@@ -164,12 +201,12 @@ export default function App() {
           onToggleArcadeSound={handleToggleArcadeSound}
         />
 
-        <main className="w-full overflow-x-hidden">
+        <main className="w-full overflow-x-clip">
           {/* Hero with Lanyard Badge */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
           >
             <Hero
               onExploreProjects={handleScrollToProjects}
