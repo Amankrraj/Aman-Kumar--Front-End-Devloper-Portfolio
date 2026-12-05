@@ -26,19 +26,19 @@
         "fighter": {
           "type": "string",
           "description": "Selected fighter character name.",
-          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA"],
+          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA", "DRACO"],
           "maxLength": 16
         },
         "opponent": {
           "type": "string",
           "description": "Opponent fighter character name.",
-          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA"],
+          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA", "DRACO"],
           "maxLength": 16
         },
         "arena": {
           "type": "string",
           "description": "Battle arena stage where the match was fought.",
-          "enum": ["Chinese New Year", "Mahabharata Kurukshetra", "Neon Rooftop Dojo"],
+          "enum": ["Chinese New Year", "Mahabharata Kurukshetra", "Neon Rooftop Dojo", "Glacier Dragon Peak"],
           "maxLength": 32
         },
         "mode": {

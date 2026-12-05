@@ -288,6 +288,47 @@ const FIGHTERS: FighterPreset[] = [
   },
 ];
 
+type CharacterSoundbiteEvent = 'special' | 'super' | 'victory';
+
+interface CharacterVoiceProfile {
+  pitch: number;
+  rate: number;
+  special: string[];
+  super: string[];
+  victory: string[];
+}
+
+const CHARACTER_SOUNDBITES: Record<FighterArchetype, CharacterVoiceProfile> = {
+  karate: {
+    pitch: 0.95,
+    rate: 1.22,
+    special: ['Hadou Wave!', 'Feel my focus!', 'Strike true!'],
+    super: ['Ultimate Hadou Wave!', 'Full spirit!'],
+    victory: ['The path of the warrior prevails!', 'Victory through discipline!', 'Ryo wins!'],
+  },
+  thunder: {
+    pitch: 0.72,
+    rate: 1.08,
+    special: ['Mjolnir Storm!', 'Feel the thunder!', 'Lightning strikes!'],
+    super: ['Wrath of the Storm God!', 'Unleash the storm!'],
+    victory: ['By the power of thunder, I triumph!', 'None can withstand the storm!', 'Thor claims victory!'],
+  },
+  warrior: {
+    pitch: 0.82,
+    rate: 1.12,
+    special: ['Surya Chakra!', 'Blaze of the sun!', 'Golden strike!'],
+    super: ['Supreme Surya Chakra!', 'Solar fury!'],
+    victory: ['Honor and steel prevail!', 'The golden warrior stands victorious!', 'Kai wins the battle!'],
+  },
+  shinobi: {
+    pitch: 1.24,
+    rate: 1.28,
+    special: ['Tempest Shuriken!', 'Like the wind!', 'Shadow strike!'],
+    super: ['Phantom Tempest!', 'Too fast to see!'],
+    victory: ['Swift as a shadow!', 'Victory in silence!', 'Sora wins!'],
+  },
+};
+
 type ControlAction =
   | 'left'
   | 'right'
@@ -758,6 +799,26 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     matchWinner: '' as '' | 'P1' | 'P2' | 'DRAW',
   });
 
+  // Combo Counter 'pop' pulse ticks (incremented every time combo increases)
+  const [p1ComboPopTick, setP1ComboPopTick] = useState(0);
+  const [p2ComboPopTick, setP2ComboPopTick] = useState(0);
+  const prevP1ComboRef = useRef(0);
+  const prevP2ComboRef = useRef(0);
+
+  // Dynamic character audio soundbite HUD toast & lifecycle refs
+  const [activeSoundbite, setActiveSoundbite] = useState<{
+    id: number;
+    fighterName: string;
+    line: string;
+    accent: string;
+    event: CharacterSoundbiteEvent;
+  } | null>(null);
+  const soundbiteTimerRef = useRef<number | null>(null);
+  const victoryVoiceTimeoutRef = useRef<number | null>(null);
+  const lastSpecialVoiceTimeRef = useRef<number>(0);
+  const lastSoundbiteIndexRef = useRef<Record<string, number>>({});
+  const soundbiteIdRef = useRef<number>(0);
+
   // Mutable simulation refs (zero React churn inside 60fps loop)
   const matchStateRef = useRef<MatchState>('TITLE_MENU');
   const modeRef = useRef<GameMode>('cpu');
@@ -1038,6 +1099,236 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     []
   );
 
+  // Trigger combo pop animation whenever either player's combo counter increases
+  useEffect(() => {
+    if (hud.p1Combo > prevP1ComboRef.current && hud.p1Combo > 0) {
+      setP1ComboPopTick((t) => t + 1);
+    }
+    prevP1ComboRef.current = hud.p1Combo;
+  }, [hud.p1Combo]);
+
+  useEffect(() => {
+    if (hud.p2Combo > prevP2ComboRef.current && hud.p2Combo > 0) {
+      setP2ComboPopTick((t) => t + 1);
+    }
+    prevP2ComboRef.current = hud.p2Combo;
+  }, [hud.p2Combo]);
+
+  // Dynamic per-character audio soundbite trigger (Web Audio signature + Web Speech voice line + HUD cue)
+  const playCharacterSoundbite = useCallback(
+    (preset: FighterPreset, event: CharacterSoundbiteEvent) => {
+      const nowMs = Date.now();
+      if (event !== 'victory' && nowMs - lastSpecialVoiceTimeRef.current < 850) {
+        return;
+      }
+      if (event !== 'victory') {
+        lastSpecialVoiceTimeRef.current = nowMs;
+      }
+
+      const profile = CHARACTER_SOUNDBITES[preset.archetype];
+      const pool = profile[event];
+      const key = `${preset.archetype}_${event}`;
+      const prevIdx = lastSoundbiteIndexRef.current[key] ?? -1;
+      let nextIdx = Math.floor(Math.random() * pool.length);
+      if (pool.length > 1 && nextIdx === prevIdx) {
+        nextIdx = (nextIdx + 1) % pool.length;
+      }
+      lastSoundbiteIndexRef.current[key] = nextIdx;
+      const line = pool[nextIdx];
+
+      // Show crisp non-blocking soundbite caption in HUD
+      if (soundbiteTimerRef.current !== null) {
+        window.clearTimeout(soundbiteTimerRef.current);
+      }
+      soundbiteIdRef.current += 1;
+      setActiveSoundbite({
+        id: soundbiteIdRef.current,
+        fighterName: preset.name,
+        line,
+        accent: preset.accent,
+        event,
+      });
+      soundbiteTimerRef.current = window.setTimeout(
+        () => {
+          setActiveSoundbite(null);
+          soundbiteTimerRef.current = null;
+        },
+        event === 'victory' ? 3200 : 2000
+      );
+
+      if (!soundEnabledRef.current) return;
+
+      // Layer 1: Bespoke per-character Web Audio synthesized soundbite sting
+      try {
+        if (!audioCtxRef.current) {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+          audioCtxRef.current = new AudioCtx();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === 'suspended') {
+          void ctx.resume();
+        }
+        const now = ctx.currentTime;
+
+        const playTone = (
+          type: OscillatorType,
+          startFreq: number,
+          endFreq: number,
+          startOffset: number,
+          dur: number,
+          vol: number
+        ) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(startFreq, now + startOffset);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + startOffset + dur);
+          g.gain.setValueAtTime(0.0001, now + startOffset);
+          g.gain.linearRampToValueAtTime(vol, now + startOffset + Math.min(0.02, dur * 0.25));
+          g.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + dur + 0.02);
+        };
+
+        const playNoiseBurst = (
+          filterType: BiquadFilterType,
+          startFreq: number,
+          endFreq: number,
+          startOffset: number,
+          dur: number,
+          vol: number
+        ) => {
+          const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i += 1) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = filterType;
+          filter.frequency.setValueAtTime(startFreq, now + startOffset);
+          filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + startOffset + dur);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(vol, now + startOffset);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
+          src.connect(filter);
+          filter.connect(g);
+          g.connect(ctx.destination);
+          src.start(now + startOffset);
+          src.stop(now + startOffset + dur + 0.02);
+        };
+
+        if (event === 'victory') {
+          if (preset.archetype === 'karate') {
+            // Classic dojo pentatonic triumph chord
+            [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+              playTone('triangle', freq, freq * 1.005, idx * 0.085, 0.28, 0.11);
+            });
+            playTone('sawtooth', 261.63, 261.63, 0.26, 0.45, 0.06);
+          } else if (preset.archetype === 'thunder') {
+            // Asgardian brass fifths + electric crackle
+            playNoiseBurst('bandpass', 2400, 500, 0, 0.18, 0.12);
+            [146.83, 220.0, 293.66, 440.0].forEach((freq, idx) => {
+              playTone('sawtooth', freq, freq, idx * 0.1, 0.36, 0.085);
+            });
+          } else if (preset.archetype === 'warrior') {
+            // Royal golden fanfare + temple gong resonance
+            playTone('sine', 196.0, 190.0, 0, 0.65, 0.14);
+            [392.0, 493.88, 587.33, 783.99].forEach((freq, idx) => {
+              playTone('triangle', freq, freq * 1.01, 0.05 + idx * 0.09, 0.3, 0.1);
+            });
+          } else {
+            // Swift shinobi koto / flute victory flourish
+            playNoiseBurst('highpass', 3200, 1200, 0, 0.14, 0.07);
+            [587.33, 698.46, 880.0, 1174.66].forEach((freq, idx) => {
+              playTone('sine', freq, freq * 1.008, idx * 0.07, 0.24, 0.1);
+            });
+          }
+        } else {
+          const boost = event === 'super' ? 1.3 : 1.0;
+          if (preset.archetype === 'karate') {
+            // Hadou ki-charge formant surge
+            playTone('sawtooth', 320, 980 * boost, 0, 0.18, 0.1);
+            playTone('triangle', 640, 1120, 0.04, 0.16, 0.09);
+          } else if (preset.archetype === 'thunder') {
+            // Mjolnir thunderbolt snap + sub boom
+            playNoiseBurst('bandpass', 3400, 420, 0, 0.22, 0.15 * boost);
+            playTone('sawtooth', 120, 36, 0, 0.26, 0.14);
+            playTone('square', 880, 1320, 0.03, 0.12, 0.07);
+          } else if (preset.archetype === 'warrior') {
+            // Surya Chakra metallic spin + solar ring
+            playTone('triangle', 520, 960 * boost, 0, 0.14, 0.11);
+            playTone('sine', 960, 540, 0.1, 0.16, 0.1);
+            playTone('sine', 240, 210, 0, 0.3, 0.1);
+          } else {
+            // Tempest Shuriken wind slice + triple steel ping
+            playNoiseBurst('highpass', 4200, 1400, 0, 0.16, 0.11);
+            [1280, 1540, 1860].forEach((freq, idx) => {
+              playTone('sine', freq, freq * 0.92, idx * 0.045, 0.09, 0.085);
+            });
+          }
+        }
+      } catch {
+        // ignore audio errors
+      }
+
+      // Layer 2: Dynamic Web Speech API character voice callout
+      try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
+          const synth = window.speechSynthesis;
+          if (event === 'victory' || !synth.speaking) {
+            if (event === 'victory') {
+              synth.cancel();
+            }
+            const utterance = new SpeechSynthesisUtterance(line);
+            utterance.pitch = event === 'super' ? Math.min(2, profile.pitch + 0.12) : profile.pitch;
+            utterance.rate = event === 'victory' ? Math.max(0.85, profile.rate - 0.1) : profile.rate;
+            utterance.volume = event === 'victory' ? 0.95 : 0.82;
+            synth.speak(utterance);
+          }
+        }
+      } catch {
+        // ignore speech synthesis restrictions
+      }
+    },
+    []
+  );
+
+  // Stop any active speech/timers when muted or unmounted
+  useEffect(() => {
+    if (!soundEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (soundbiteTimerRef.current !== null) {
+        window.clearTimeout(soundbiteTimerRef.current);
+      }
+      if (victoryVoiceTimeoutRef.current !== null) {
+        window.clearTimeout(victoryVoiceTimeoutRef.current);
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
   const spawnSparks = (x: number, y: number, color: string, count = 10, speed = 5) => {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
@@ -1287,6 +1578,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     setShowControlsModal(false);
     setShowLeaderboardModal(false);
     setListeningTarget(null);
+    setActiveSoundbite(null);
+    if (victoryVoiceTimeoutRef.current !== null) {
+      window.clearTimeout(victoryVoiceTimeoutRef.current);
+      victoryVoiceTimeoutRef.current = null;
+    }
     void enterFullscreen(true);
     startRound(1, false);
   }, [enterFullscreen, startRound]);
@@ -1668,6 +1964,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         fighter.actionDuration = 26;
         fighter.hasHitCurrentAttack = false;
         playSfx('special');
+        playCharacterSoundbite(fighter.preset, 'special');
         projectilesRef.current.push({
           owner,
           x: fighter.x + fighter.facing * 42,
@@ -1695,6 +1992,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         superFlashRef.current = 18;
         shakeRef.current = 8;
         playSfx('super');
+        playCharacterSoundbite(fighter.preset, 'super');
         spawnCallout(fighter.preset.specialName + '!', fighter.x, fighter.y - 130, fighter.preset.accent);
         projectilesRef.current.push({
           owner,
@@ -1719,7 +2017,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       fighter.hasHitCurrentAttack = false;
       playSfx(kind);
     },
-    [playSfx]
+    [playSfx, playCharacterSoundbite]
   );
 
   // Main 60 FPS Fighting Simulation + Canvas Renderer
@@ -1800,6 +2098,9 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       } else {
         spawnCallout(`-${damage}`, defender.x, defender.y - 118, '#f87171');
       }
+
+      // Immediately flush HUD so Combo Counter 'pop' triggers on every hit with zero lag
+      syncHud();
     };
 
     const finishRound = (winner: 'P1' | 'P2' | 'DRAW', reason: string) => {
@@ -1886,6 +2187,18 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           winnerMaxCombo,
           winnerPerfectRounds,
         });
+
+        // Trigger dynamic winner character audio soundbite cleanly after KO impact
+        if (finalWinner === 'P1' || finalWinner === 'P2') {
+          const winningPreset = finalWinner === 'P1' ? p1Ref.current.preset : p2Ref.current.preset;
+          if (victoryVoiceTimeoutRef.current !== null) {
+            window.clearTimeout(victoryVoiceTimeoutRef.current);
+          }
+          victoryVoiceTimeoutRef.current = window.setTimeout(() => {
+            victoryVoiceTimeoutRef.current = null;
+            playCharacterSoundbite(winningPreset, 'victory');
+          }, 260);
+        }
       } else {
         matchStateRef.current = 'ROUND_OVER';
         phaseTimerRef.current = 115;
@@ -4163,7 +4476,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [p1Choice, p2Choice, playSfx, startRound, syncHud, triggerAttack]);
+  }, [p1Choice, p2Choice, playSfx, playCharacterSoundbite, startRound, syncHud, triggerAttack]);
 
   // Multi-touch pointer-capture hold helper for touch/mouse arcade buttons
   const bindHold = (code: string) => ({
@@ -4506,6 +4819,98 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                 : 'w-full h-full object-contain block'
             }
           />
+
+          {/* Persistent Active Combat HUD Overlay: Animated Combo Counters (Pop on Increase) & Character Soundbite Cue */}
+          {(isActiveCombat || matchState === 'PAUSED') && (
+            <div className="pointer-events-none absolute inset-x-0 top-2.5 px-3 sm:px-4 flex items-start justify-between gap-2 z-10">
+              {/* Player 1 Live Combo Counter */}
+              <div
+                key={`p1-combo-${p1ComboPopTick}`}
+                className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-lg border backdrop-blur-sm tabular-nums ${
+                  hud.p1Combo >= 5
+                    ? 'bg-rose-950/85 border-rose-400/70 text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.45)] animate-combo-pop'
+                    : hud.p1Combo >= 2
+                    ? 'bg-amber-950/85 border-amber-400/70 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.38)] animate-combo-pop'
+                    : hud.p1Combo === 1
+                    ? 'bg-sky-950/80 border-sky-400/50 text-sky-200 animate-combo-pop'
+                    : 'bg-zinc-950/65 border-zinc-800/80 text-zinc-400'
+                }`}
+                aria-live="polite"
+              >
+                <span className="text-[10px] font-mono uppercase tracking-wider opacity-85">
+                  Combo
+                </span>
+                <span
+                  className={`font-arcade font-extrabold italic leading-none ${
+                    hud.p1Combo >= 2 ? 'text-xl sm:text-2xl text-white' : 'text-sm sm:text-base'
+                  }`}
+                >
+                  {hud.p1Combo}x
+                </span>
+                {hud.p1Combo >= 2 && (
+                  <span className="text-[10px] font-mono font-bold uppercase text-amber-300">
+                    {hud.p1Combo >= 5 ? 'Blazing!' : 'Hits'}
+                  </span>
+                )}
+              </div>
+
+              {/* Player 2 / CPU Live Combo Counter */}
+              {hud.p2Combo > 0 && (
+                <div
+                  key={`p2-combo-${p2ComboPopTick}`}
+                  className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-lg border backdrop-blur-sm tabular-nums animate-combo-pop ${
+                    hud.p2Combo >= 5
+                      ? 'bg-rose-950/85 border-rose-400/70 text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.45)]'
+                      : hud.p2Combo >= 2
+                      ? 'bg-amber-950/85 border-amber-400/70 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
+                      : 'bg-zinc-900/80 border-zinc-600/60 text-zinc-200'
+                  }`}
+                  aria-live="polite"
+                >
+                  {hud.p2Combo >= 2 && (
+                    <span className="text-[10px] font-mono font-bold uppercase text-amber-300">
+                      {hud.p2Combo >= 5 ? 'Blazing!' : 'Hits'}
+                    </span>
+                  )}
+                  <span
+                    className={`font-arcade font-extrabold italic leading-none ${
+                      hud.p2Combo >= 2 ? 'text-xl sm:text-2xl text-white' : 'text-sm sm:text-base'
+                    }`}
+                  >
+                    {hud.p2Combo}x
+                  </span>
+                  <span className="text-[10px] font-mono uppercase tracking-wider opacity-85">
+                    {mode === 'cpu' ? 'CPU' : 'P2'} Combo
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Dynamic Character Audio Soundbite Caption Toast (Special / Super / Match Victory) */}
+          {activeSoundbite && (
+            <div
+              key={`soundbite-${activeSoundbite.id}`}
+              className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-3 sm:bottom-4 z-20 max-w-[90%] animate-soundbite-in"
+              aria-live="polite"
+            >
+              <div
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-950/90 border backdrop-blur-md shadow-xl text-xs"
+                style={{ borderColor: activeSoundbite.accent }}
+              >
+                <Volume2
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: activeSoundbite.accent }}
+                />
+                <span className="font-bold text-white whitespace-nowrap">
+                  {activeSoundbite.fighterName}:
+                </span>
+                <span className="text-zinc-200 italic truncate">
+                  &ldquo;{activeSoundbite.line}&rdquo;
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* Subtle Live Arena Caption when Inline on Title Menu (Unobstructed Stage Preview) */}
           {!isFullscreen && matchState === 'TITLE_MENU' && (

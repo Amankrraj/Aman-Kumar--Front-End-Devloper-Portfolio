@@ -30,14 +30,15 @@ service cloud.firestore {
     }
 
     function isValidFighter(name) {
-      return name is string && name.size() <= 16 && name in ['RYO', 'THOR', 'KENJI', 'KAI', 'SORA'];
+      return name is string && name.size() <= 16 && name in ['RYO', 'THOR', 'KENJI', 'KAI', 'SORA', 'DRACO'];
     }
 
     function isValidArena(name) {
       return name is string && name.size() <= 32 && name in [
         'Chinese New Year',
         'Mahabharata Kurukshetra',
-        'Neon Rooftop Dojo'
+        'Neon Rooftop Dojo',
+        'Glacier Dragon Peak'
       ];
     }
 

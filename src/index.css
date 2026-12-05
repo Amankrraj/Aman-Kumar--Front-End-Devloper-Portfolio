@@ -563,3 +563,54 @@
     transform: translateX(100%);
   }
 }
+
+/* Arcade HUD Combo Counter 'pop' animation */
+@keyframes combo-pop {
+  0% {
+    transform: scale(0.72) rotate(-3deg);
+    filter: brightness(1.45);
+  }
+  42% {
+    transform: scale(1.32) rotate(2deg);
+    filter: brightness(1.25);
+  }
+  74% {
+    transform: scale(0.95) rotate(-0.5deg);
+    filter: brightness(1.06);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: brightness(1);
+  }
+}
+
+.animate-combo-pop {
+  animation: combo-pop 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, filter;
+}
+
+/* Character audio soundbite HUD toast entrance */
+@keyframes soundbite-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-soundbite-in {
+  animation: soundbite-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-combo-pop,
+  .animate-soundbite-in {
+    animation: none !important;
+    will-change: auto;
+  }
+}
+

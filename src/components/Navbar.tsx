@@ -196,14 +196,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 theme === 'light'
                   ? 'Light Mode'
                   : theme === 'slate-gray'
-                  ? 'Slate Gray Mode'
+                  ? 'Gaming Dark Mode'
                   : 'Deep Black Mode'
               } (Click to switch)`}
             >
               {theme === 'light' ? (
                 <Sun className="w-3.5 h-3.5 text-amber-500" />
               ) : theme === 'slate-gray' ? (
-                <Moon className="w-3.5 h-3.5 text-blue-400" />
+                <Moon className="w-3.5 h-3.5 text-[#f45577]" />
               ) : (
                 <Contrast className="w-3.5 h-3.5 text-zinc-400" />
               )}
@@ -211,7 +211,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {theme === 'light'
                   ? 'Light'
                   : theme === 'slate-gray'
-                  ? 'Slate'
+                  ? 'Gaming'
                   : 'Black'}
               </span>
             </button>
@@ -350,12 +350,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="mobile-theme-slate-btn"
                 className={`flex-1 py-1.5 px-2 text-xs font-medium rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                   theme === 'slate-gray'
-                    ? 'bg-zinc-800 text-white font-semibold'
+                    ? 'bg-[#f45577] text-white font-semibold'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <Moon className="w-3.5 h-3.5 text-blue-400" />
-                <span>Slate</span>
+                <Moon className={`w-3.5 h-3.5 ${theme === 'slate-gray' ? 'text-white' : 'text-[#f45577]'}`} />
+                <span>Gaming</span>
               </button>
               <button
                 type="button"
