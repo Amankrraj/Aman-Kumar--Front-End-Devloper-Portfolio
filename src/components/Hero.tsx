@@ -97,41 +97,41 @@ export const Hero: React.FC<HeroProps> = ({
                 id="hero-typing-role"
                 className="flex items-center min-h-[2.25rem] text-lg sm:text-xl font-medium text-zinc-300"
               >
-                <span className="text-zinc-500 font-mono text-sm sm:text-base mr-2 select-none">
-                  ❯
+                <span className="text-zinc-500 text-sm sm:text-base mr-2 select-none">
+                  —
                 </span>
-                <span className="text-white font-semibold font-mono tracking-tight">
+                <span className="text-white font-semibold tracking-tight">
                   {displayText}
                 </span>
-                <span className="inline-block w-2 h-5 bg-zinc-400 ml-1.5 animate-pulse" />
+                <span className="inline-block w-[2px] h-5 bg-zinc-400 ml-1.5 animate-pulse" />
               </div>
 
               <p className="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-xl">
                 I'm a student at <span className="text-white font-medium">G.J. College Rambagh, Bihta</span> (Patliputra University, Patna). 
                 I focus on building clean, responsive web applications using React, JavaScript, and Tailwind CSS.
               </p>
-              <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed font-mono">
-                Pull down my college badge on the right (or tap the button) to inspect my student credentials, verified roll number, and direct contact channels.
+              <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                Pull down my college badge on the right (or tap the button below) to inspect my student credentials, roll number, and direct contact links.
               </p>
             </div>
 
             {/* College & Academic Details Table */}
-            <div className="grid grid-cols-2 gap-2.5 max-w-lg pt-1 text-xs font-mono">
+            <div className="grid grid-cols-2 gap-2.5 max-w-lg pt-1 text-xs">
               <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
-                <span className="text-[10px] text-zinc-400 uppercase block">College</span>
-                <span className="text-zinc-200 font-medium">G.J. College Rambagh</span>
+                <span className="text-[11px] text-zinc-400 font-medium block mb-0.5">College</span>
+                <span className="text-zinc-100 font-semibold">G.J. College Rambagh</span>
               </div>
               <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
-                <span className="text-[10px] text-zinc-400 uppercase block">Affiliation</span>
-                <span className="text-zinc-200 font-medium">Patliputra University</span>
+                <span className="text-[11px] text-zinc-400 font-medium block mb-0.5">Affiliation</span>
+                <span className="text-zinc-100 font-semibold">Patliputra University</span>
               </div>
               <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
-                <span className="text-[10px] text-zinc-400 uppercase block">Location</span>
-                <span className="text-zinc-200 font-medium">Bihta, Patna (Bihar)</span>
+                <span className="text-[11px] text-zinc-400 font-medium block mb-0.5">Location</span>
+                <span className="text-zinc-100 font-semibold">Bihta, Patna (Bihar)</span>
               </div>
               <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
-                <span className="text-[10px] text-zinc-400 uppercase block">Program</span>
-                <span className="text-zinc-200 font-medium">BCA (Session 2024–27)</span>
+                <span className="text-[11px] text-zinc-400 font-medium block mb-0.5">Program</span>
+                <span className="text-zinc-100 font-semibold tabular-nums">BCA (Session 2024–27)</span>
               </div>
             </div>
 
@@ -208,10 +208,11 @@ export const Hero: React.FC<HeroProps> = ({
               </a>
             </div>
 
-            {/* Human developer note */}
-            <div className="pt-2 flex items-center gap-4 text-xs text-zinc-400 font-mono">
-              <span>● Real GitHub repositories</span>
-              <span>● G.J. College Rambagh verified ID</span>
+            {/* Subtle personal details note */}
+            <div className="pt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+              <span>Live GitHub repositories</span>
+              <span className="text-zinc-600">·</span>
+              <span>G.J. College Rambagh, Bihta</span>
             </div>
 
           </div>

@@ -406,28 +406,28 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
             </div>
           )}
 
-          {/* Tab 3: System Telemetry & Pro Stats */}
+          {/* Tab 3: Stack Overview */}
           {activeTab === 'telemetry' && (
-            <div className="p-4 sm:p-5 text-xs font-mono bg-[#070707] space-y-4">
+            <div className="p-4 sm:p-5 text-xs bg-[#070707] space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
-                  <span className="text-[10px] text-zinc-500 uppercase block">Engine Runtime</span>
+                  <span className="text-[11px] text-zinc-400 block">Runtime</span>
                   <span className="text-emerald-400 font-semibold flex items-center gap-1.5 mt-0.5">
                     <Cpu className="w-3.5 h-3.5" />
-                    <span>Node.js v20.x</span>
+                    <span>Node.js</span>
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
-                  <span className="text-[10px] text-zinc-500 uppercase block">UI Framework</span>
+                  <span className="text-[11px] text-zinc-400 block">UI Framework</span>
                   <span className="text-cyan-400 font-semibold flex items-center gap-1.5 mt-0.5">
                     <Code className="w-3.5 h-3.5" />
-                    <span>React 18 + Vite</span>
+                    <span>React + Vite</span>
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
-                  <span className="text-[10px] text-zinc-500 uppercase block">Styling Engine</span>
+                  <span className="text-[11px] text-zinc-400 block">Styling</span>
                   <span className="text-blue-400 font-semibold flex items-center gap-1.5 mt-0.5">
                     <Layers className="w-3.5 h-3.5" />
                     <span>Tailwind CSS</span>
@@ -435,52 +435,36 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800">
-                  <span className="text-[10px] text-zinc-500 uppercase block">Type Safety</span>
+                  <span className="text-[11px] text-zinc-400 block">Language</span>
                   <span className="text-purple-400 font-semibold flex items-center gap-1.5 mt-0.5">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>TypeScript 5.x</span>
+                    <span>TypeScript</span>
                   </span>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-zinc-400 text-[11px]">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-zinc-200 font-medium">Telemetry Status: Active</span>
-                  <span className="text-zinc-600">|</span>
-                  <span>Uptime: 99.98%</span>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span>Region: <span className="text-zinc-200">asia-south1 (Patna)</span></span>
-                  <span>Bundle: <span className="text-emerald-400">42.8 kB gzip</span></span>
-                  <span>Latency: <span className="text-cyan-400">&lt; 16ms</span></span>
                 </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* Main Customized Pro-Coder Hub Grid */}
+        {/* Main Footer Hub Grid */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10 pb-10 border-b border-zinc-900">
           
           {/* Brand & Developer Bio Card */}
           <div className="md:col-span-5 lg:col-span-6 space-y-4 text-left">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-750 flex items-center justify-center font-mono font-bold text-white text-sm shadow-md flex-shrink-0 relative group">
+              <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-750 flex items-center justify-center font-bold text-white text-sm shadow-md flex-shrink-0 group">
                 <span className="group-hover:scale-110 transition-transform">AK</span>
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-black" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-base font-bold text-white tracking-tight">
                     {studentProfile.name}
                   </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300">
-                    BCA 2nd Year
+                  <span className="text-xs text-zinc-400 font-medium">
+                    · BCA 2nd Year
                   </span>
                 </div>
-                <p className="text-xs text-zinc-400 font-mono mt-0.5">
+                <p className="text-xs text-zinc-400 mt-0.5">
                   Front-End Developer
                 </p>
               </div>
@@ -490,46 +474,43 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
               BCA 2nd Year student at G.J. College Rambagh Bihta (Patliputra University, Patna). Building responsive web interfaces with React, JavaScript, and Tailwind CSS.
             </p>
 
-            {/* Quick Specs Badges with Live IST Clock */}
-            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300 font-mono pt-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
+            {/* Location, College & Local Time */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-zinc-300 pt-1">
+              <span className="inline-flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
                 <span>Bihta, Patna (Bihar)</span>
               </span>
               
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
+              <span className="inline-flex items-center gap-1.5">
                 <GraduationCap className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
                 <span>G.J. College Rambagh</span>
               </span>
 
               {localTime && (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400">
-                  <Clock className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                <span className="inline-flex items-center gap-1.5 text-zinc-400 tabular-nums">
+                  <Clock className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
                   <span>{localTime} IST</span>
                 </span>
               )}
             </div>
 
-            {/* Student ID Verified Pill */}
-            <div className="flex items-center gap-2 pt-1 text-[11px] font-mono text-zinc-500">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-              <span>Patliputra University Verified Roll: {studentProfile.rollNo}</span>
+            {/* Roll Number Reference */}
+            <div className="flex items-center gap-2 pt-1 text-xs text-zinc-500">
+              <ShieldCheck className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+              <span>Patliputra University Roll: <span className="tabular-nums text-zinc-400">{studentProfile.rollNo}</span></span>
             </div>
           </div>
 
-          {/* Quick Navigation Links ("Sections") Styled like Dev File Paths */}
+          {/* Quick Navigation Links */}
           <div className="md:col-span-4 lg:col-span-3 space-y-3 text-left">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Layers className="w-3.5 h-3.5 text-zinc-400" />
-                <span className="text-[11px] uppercase text-zinc-300 font-semibold tracking-wider font-mono">
-                  Sections
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-zinc-600">src/routes</span>
+            <div className="flex items-center gap-2">
+              <Layers className="w-3.5 h-3.5 text-zinc-400" />
+              <span className="text-xs uppercase text-zinc-300 font-semibold tracking-wider">
+                Navigation
+              </span>
             </div>
 
-            <ul className="space-y-1.5 text-xs font-mono">
+            <ul className="space-y-1 text-xs">
               <li>
                 <a
                   href="#academic-id"
@@ -537,11 +518,8 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   id="footer-link-academic-id"
                   className="flex items-center justify-between p-1.5 -mx-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all group"
                 >
-                  <span className="group-hover:translate-x-0.5 transition-transform flex items-center gap-1.5">
-                    <span className="text-zinc-600">~/</span>
-                    <span>Student ID Card</span>
-                  </span>
-                  <span className="text-[10px] text-zinc-500 font-mono">[I]</span>
+                  <span>Student ID Card</span>
+                  <span className="text-[11px] text-zinc-500">I</span>
                 </a>
               </li>
               <li>
@@ -554,11 +532,10 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   id="footer-btn-pull-id"
                   className="w-full flex items-center justify-between p-1.5 -mx-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all text-left cursor-pointer group"
                 >
-                  <span className="group-hover:translate-x-0.5 transition-transform flex items-center gap-1.5">
-                    <IdCard className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300" />
+                  <span className="flex items-center gap-1.5">
+                    <IdCard className="w-3.5 h-3.5 text-zinc-500 group-hover:text-zinc-300" />
                     <span>Pull ID Badge</span>
                   </span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 group-hover:bg-zinc-700 font-mono">EXEC</span>
                 </button>
               </li>
               <li>
@@ -568,11 +545,8 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   id="footer-link-projects"
                   className="flex items-center justify-between p-1.5 -mx-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all group"
                 >
-                  <span className="group-hover:translate-x-0.5 transition-transform flex items-center gap-1.5">
-                    <span className="text-zinc-600">~/</span>
-                    <span>GitHub Repositories</span>
-                  </span>
-                  <span className="text-[10px] text-zinc-500 font-mono">[P]</span>
+                  <span>GitHub Projects</span>
+                  <span className="text-[11px] text-zinc-500">P</span>
                 </a>
               </li>
               <li>
@@ -582,11 +556,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   id="footer-link-skills"
                   className="flex items-center justify-between p-1.5 -mx-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all group"
                 >
-                  <span className="group-hover:translate-x-0.5 transition-transform flex items-center gap-1.5">
-                    <span className="text-zinc-600">~/</span>
-                    <span>Tech Stack</span>
-                  </span>
-                  <span className="text-[10px] text-zinc-600 group-hover:text-zinc-400 font-mono">stack</span>
+                  <span>Skills & Tools</span>
                 </a>
               </li>
               <li>
@@ -596,11 +566,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   id="footer-link-arcade"
                   className="flex items-center justify-between p-1.5 -mx-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all group"
                 >
-                  <span className="group-hover:translate-x-0.5 transition-transform flex items-center gap-1.5">
-                    <Terminal className="w-3 h-3 text-zinc-500 group-hover:text-zinc-300" />
-                    <span>Terminal Arcade</span>
-                  </span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 group-hover:bg-zinc-700 font-mono">BIN</span>
+                  <span>Street Clash Arena</span>
                 </a>
               </li>
               <li>
@@ -610,11 +576,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   id="footer-link-education"
                   className="flex items-center justify-between p-1.5 -mx-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all group"
                 >
-                  <span className="group-hover:translate-x-0.5 transition-transform flex items-center gap-1.5">
-                    <span className="text-zinc-600">~/</span>
-                    <span>Education</span>
-                  </span>
-                  <span className="text-[10px] text-zinc-600 group-hover:text-zinc-400 font-mono">BCA</span>
+                  <span>Education</span>
                 </a>
               </li>
               <li>
@@ -624,29 +586,23 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   id="footer-link-contact"
                   className="flex items-center justify-between p-1.5 -mx-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all group"
                 >
-                  <span className="group-hover:translate-x-0.5 transition-transform flex items-center gap-1.5">
-                    <span className="text-zinc-600">~/</span>
-                    <span>Contact</span>
-                  </span>
-                  <span className="text-[10px] text-zinc-500 font-mono">[C]</span>
+                  <span>Contact</span>
+                  <span className="text-[11px] text-zinc-500">C</span>
                 </a>
               </li>
             </ul>
           </div>
 
-          {/* Connect & GitHub Channels ("Connect") */}
+          {/* Connect & Social Channels */}
           <div className="md:col-span-3 space-y-3 text-left">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
-                <span className="text-[11px] uppercase text-zinc-300 font-semibold tracking-wider font-mono">
-                  Connect
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-zinc-600">protocols</span>
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-zinc-400" />
+              <span className="text-xs uppercase text-zinc-300 font-semibold tracking-wider">
+                Connect
+              </span>
             </div>
 
-            <div className="space-y-2 text-xs font-mono">
+            <div className="space-y-2 text-xs">
               <a
                 href={studentProfile.githubUrl}
                 target="_blank"
@@ -656,7 +612,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Github className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white flex-shrink-0" />
-                  <span className="truncate">@{studentProfile.githubUsername}</span>
+                  <span className="truncate font-medium">@{studentProfile.githubUsername}</span>
                 </div>
                 <ExternalLink className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 flex-shrink-0" />
               </a>
@@ -670,7 +626,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Instagram className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white flex-shrink-0" />
-                  <span className="truncate">@{studentProfile.instagramUsername}</span>
+                  <span className="truncate font-medium">@{studentProfile.instagramUsername}</span>
                 </div>
                 <ExternalLink className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 flex-shrink-0" />
               </a>
@@ -684,7 +640,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Linkedin className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white flex-shrink-0" />
-                  <span className="truncate">LinkedIn Profile</span>
+                  <span className="truncate font-medium">LinkedIn Profile</span>
                 </div>
                 <ExternalLink className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 flex-shrink-0" />
               </a>
@@ -699,7 +655,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   title="Send direct email"
                 >
                   <Mail className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
-                  <span className="truncate text-[11px]">{studentProfile.email}</span>
+                  <span className="truncate text-[11px] font-medium">{studentProfile.email}</span>
                 </a>
                 <button
                   type="button"
@@ -712,7 +668,7 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
               </div>
             </div>
 
-            {/* Customized Pro-Coder "Top" Section Button */}
+            {/* Back to Top Button */}
             <div className="pt-2">
               <button
                 type="button"
@@ -721,15 +677,15 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
                   onScrollToTop();
                 }}
                 id="footer-back-to-top-btn"
-                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white text-xs font-mono transition-all duration-200 hover:-translate-y-0.5 cursor-pointer shadow-sm group"
-                title="Scroll back to top buffer (Shortcut: Press T)"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-zinc-300 hover:text-white text-xs font-medium transition-all duration-200 hover:-translate-y-0.5 cursor-pointer shadow-sm group"
+                title="Scroll back to top (Shortcut: Press T)"
               >
                 <span className="flex items-center gap-2">
                   <ArrowUp className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white transition-colors" />
-                  <span>TOP_OF_BUFFER</span>
+                  <span>Back to Top</span>
                 </span>
-                <span className="text-[10px] text-zinc-400 font-mono bg-zinc-950 px-1.5 py-0.5 rounded border border-zinc-800">
-                  key: [T]
+                <span className="text-[11px] text-zinc-400">
+                  Press T
                 </span>
               </button>
             </div>
@@ -737,18 +693,18 @@ export const Footer: React.FC<FooterProps> = ({ onScrollToTop, onOpenLanyard }) 
 
         </div>
 
-        {/* Pro-Coder Keyboard Hotkey Ribbon & Copyright Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-zinc-500 text-[11px] font-mono pt-1">
-          <div className="flex flex-wrap items-center gap-2 text-zinc-400">
-            <span className="text-zinc-600">Hotkeys:</span>
-            <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300">[T] Top</span>
-            <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300">[I] ID Card</span>
-            <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300">[P] Projects</span>
-            <span className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300">[C] Contact</span>
+        {/* Keyboard Shortcuts & Copyright Bar */}
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-zinc-500 text-xs pt-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400">
+            <span className="text-zinc-500">Shortcuts:</span>
+            <span><strong className="text-zinc-300 font-semibold">T</strong> Top</span>
+            <span><strong className="text-zinc-300 font-semibold">I</strong> ID Card</span>
+            <span><strong className="text-zinc-300 font-semibold">P</strong> Projects</span>
+            <span><strong className="text-zinc-300 font-semibold">C</strong> Contact</span>
           </div>
 
           <div className="text-center sm:text-right text-zinc-400">
-            <span>© {new Date().getFullYear()} Aman Kumar • G.J. College Rambagh Bihta (PPU)</span>
+            <span>© {new Date().getFullYear()} Aman Kumar · G.J. College Rambagh Bihta (PPU)</span>
           </div>
         </div>
 

@@ -1,0 +1,132 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all for all unspecified paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidFighter(name) {
+      return name is string && name.size() <= 16 && name in ['RYO', 'THOR', 'KENJI', 'KAI', 'SORA'];
+    }
+
+    function isValidArena(name) {
+      return name is string && name.size() <= 32 && name in [
+        'Chinese New Year',
+        'Mahabharata Kurukshetra',
+        'Neon Rooftop Dojo'
+      ];
+    }
+
+    function isValidRounds(val) {
+      return val is string && val.size() <= 8 && val in ['2-0', '2-1', '1-0', '1-2', '0-2', '1-1', '0-0'];
+    }
+
+    // Validation Blueprint for LeaderboardScore (synchronized with firebase-blueprint.json)
+    function isValidLeaderboardScore(data) {
+      return data.keys().hasAll([
+          'authorId',
+          'playerName',
+          'score',
+          'fighter',
+          'opponent',
+          'arena',
+          'mode',
+          'roundsRecord',
+          'maxCombo',
+          'perfectRounds',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId',
+          'playerName',
+          'score',
+          'fighter',
+          'opponent',
+          'arena',
+          'mode',
+          'roundsRecord',
+          'maxCombo',
+          'perfectRounds',
+          'createdAt'
+        ])
+        && data.authorId is string
+        && isValidId(data.authorId)
+        && data.authorId == request.auth.uid
+        && data.playerName is string
+        && data.playerName.size() >= 1
+        && data.playerName.size() <= 18
+        && data.playerName.matches('^[a-zA-Z0-9 _\\-\\.]+$')
+        && data.score is int
+        && data.score >= 0
+        && data.score <= 100000
+        && isValidFighter(data.fighter)
+        && isValidFighter(data.opponent)
+        && isValidArena(data.arena)
+        && data.mode is string
+        && data.mode.size() >= 1
+        && data.mode.size() <= 24
+        && isValidRounds(data.roundsRecord)
+        && data.maxCombo is int
+        && data.maxCombo >= 0
+        && data.maxCombo <= 99
+        && data.perfectRounds is int
+        && data.perfectRounds >= 0
+        && data.perfectRounds <= 3
+        && data.createdAt == request.time;
+    }
+
+    // Public Global Leaderboard (Zero PII; visible to all users; each player maintains their best score)
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if resource.data.score >= 0;
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidLeaderboardScore(incoming());
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidLeaderboardScore(incoming())
+        && existing().authorId == request.auth.uid
+        && incoming().authorId == existing().authorId
+        && incoming().score >= existing().score
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerName',
+          'score',
+          'fighter',
+          'opponent',
+          'arena',
+          'mode',
+          'roundsRecord',
+          'maxCombo',
+          'perfectRounds',
+          'createdAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && existing().authorId == request.auth.uid;
+    }
+  }
+}

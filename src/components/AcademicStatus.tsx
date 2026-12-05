@@ -13,8 +13,8 @@ export const AcademicStatus: React.FC = () => {
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         
         {/* Section Header */}
-        <div className="text-left max-w-2xl space-y-2 mb-10 pb-6 border-b border-zinc-800">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
+        <div className="text-left max-w-2xl space-y-1.5 mb-10 pb-6 border-b border-zinc-800">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
             <GraduationCap className="w-3.5 h-3.5 text-zinc-400" />
             <span>Education</span>
           </div>
@@ -31,11 +31,12 @@ export const AcademicStatus: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             
             <div className="lg:col-span-8 space-y-3 text-left">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded bg-zinc-900 text-zinc-200 font-mono text-xs border border-zinc-700">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400 font-medium">
+                <span className="text-zinc-200 font-semibold">
                   BCA 2nd Year (Regular)
                 </span>
-                <span className="px-2.5 py-0.5 rounded bg-black text-zinc-400 font-mono text-xs border border-zinc-800">
+                <span className="text-zinc-600">·</span>
+                <span className="tabular-nums">
                   2024 – 2027
                 </span>
               </div>
@@ -48,21 +49,18 @@ export const AcademicStatus: React.FC = () => {
                 Constituent college under Patliputra University (PPU), Patna, situated in Bihta, Bihar. The curriculum covers core computer science subjects, programming in C/C++, DBMS, and web technology foundations.
               </p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 font-mono text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-2 text-xs">
                 <div className="p-2.5 rounded-lg bg-black border border-zinc-800">
-                  <span className="text-[10px] uppercase text-zinc-400 block">Department</span>
-                  <span className="text-zinc-200">Computer Applications</span>
+                  <span className="text-[11px] font-medium text-zinc-400 block mb-0.5">Department</span>
+                  <span className="text-zinc-100 font-semibold">Computer Applications</span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-black border border-zinc-800">
-                  <span className="text-[10px] uppercase text-zinc-400 block">Location</span>
-                  <span className="text-zinc-200">Bihta, Patna (Bihar)</span>
+                  <span className="text-[11px] font-medium text-zinc-400 block mb-0.5">Location</span>
+                  <span className="text-zinc-100 font-semibold">Bihta, Patna (Bihar)</span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-black border border-zinc-800 col-span-2 sm:col-span-1">
-                  <span className="text-[10px] uppercase text-zinc-400 block">Status</span>
-                  <span className="text-zinc-300 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
-                    Enrolled (2nd Yr)
-                  </span>
+                  <span className="text-[11px] font-medium text-zinc-400 block mb-0.5">Status</span>
+                  <span className="text-zinc-100 font-semibold">Enrolled (2nd Year)</span>
                 </div>
               </div>
             </div>
@@ -74,12 +72,12 @@ export const AcademicStatus: React.FC = () => {
               </div>
               <div>
                 <h4 className="text-sm font-semibold text-white">Patliputra University</h4>
-                <p className="text-xs text-zinc-400 mt-0.5 font-mono">
-                  Roll: <span className="text-zinc-200">{studentProfile.rollNo}</span>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Roll: <span className="text-zinc-200 font-medium tabular-nums">{studentProfile.rollNo}</span>
                 </p>
               </div>
-              <div className="text-[11px] text-zinc-400 font-mono pt-1">
-                Bihta Campus • Patna, Bihar
+              <div className="text-[11px] text-zinc-400 pt-1">
+                Bihta Campus · Patna, Bihar
               </div>
             </div>
 
@@ -100,11 +98,11 @@ export const AcademicStatus: React.FC = () => {
                 className="p-5 rounded-xl bg-zinc-950 border border-zinc-800 flex flex-col justify-between space-y-3"
               >
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-xs">
+                  <div className="flex items-center justify-between gap-2 mb-2 text-xs">
+                    <span className="font-semibold text-zinc-200 tabular-nums">
                       {item.period}
                     </span>
-                    <span className="text-xs text-zinc-400 font-mono">
+                    <span className="text-zinc-400 font-medium">
                       {item.status}
                     </span>
                   </div>
@@ -112,17 +110,17 @@ export const AcademicStatus: React.FC = () => {
                   <h4 className="text-base font-bold text-white mb-0.5">
                     {item.degree}
                   </h4>
-                  <p className="text-xs font-mono text-zinc-400 mb-2">
-                    {item.institution} • {item.university}
+                  <p className="text-xs text-zinc-400 font-medium mb-2">
+                    {item.institution} · {item.university}
                   </p>
                   <p className="text-xs text-zinc-400 leading-relaxed">
                     {item.description}
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-zinc-900 space-y-1">
+                <div className="pt-3 border-t border-zinc-900 space-y-1.5">
                   {item.highlights.map((h, i) => (
-                    <div key={i} className="flex items-center gap-2 text-xs text-zinc-300 font-mono">
+                    <div key={i} className="flex items-center gap-2 text-xs text-zinc-300">
                       <CheckCircle2 className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
                       <span>{h}</span>
                     </div>

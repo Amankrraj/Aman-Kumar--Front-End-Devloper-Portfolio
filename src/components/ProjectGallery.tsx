@@ -138,8 +138,8 @@ export const ProjectGallery: React.FC = () => {
         
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10 pb-6 border-b border-zinc-800">
-          <div className="space-y-2 text-left">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
+          <div className="space-y-1.5 text-left">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
               <FolderGit2 className="w-3.5 h-3.5 text-zinc-400" />
               <span>GitHub Repositories</span>
             </div>
@@ -147,17 +147,16 @@ export const ProjectGallery: React.FC = () => {
               Projects & Code
             </h2>
             <p className="text-sm text-zinc-400 max-w-xl">
-              Real repositories synced from <a href={studentProfile.githubUrl} target="_blank" rel="noreferrer" className="text-zinc-200 hover:underline font-mono">@{studentProfile.githubUsername}</a>. 
-              Explore codebase repositories, key architectural highlights, and direct live previews.
+              Live repositories synced from <a href={studentProfile.githubUrl} target="_blank" rel="noreferrer" className="text-zinc-200 hover:underline font-medium">@{studentProfile.githubUsername}</a>. 
+              Browse source code, highlights, and live previews.
             </p>
           </div>
 
           {/* GitHub Status & Refresh */}
           <div className="flex items-center gap-2.5">
-            <div className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-400 font-mono flex items-center gap-2">
+            <div className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 font-medium tabular-nums flex items-center gap-2">
               <Github className="w-3.5 h-3.5 text-zinc-400" />
               <span>{projects.length} repos</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
             </div>
 
             <button
@@ -168,7 +167,7 @@ export const ProjectGallery: React.FC = () => {
               }}
               disabled={loading}
               id="refresh-github-repos-btn"
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
               title="Sync live from GitHub"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -182,7 +181,7 @@ export const ProjectGallery: React.FC = () => {
 
         {/* Filter and Search Controls */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-8">
-          {/* Category Pills */}
+          {/* Category Tabs */}
           <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
             {categories.map((cat) => (
               <button
@@ -193,7 +192,7 @@ export const ProjectGallery: React.FC = () => {
                   setActiveCategory(cat.id);
                 }}
                 id={`filter-category-${cat.id}`}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   activeCategory === cat.id
                     ? 'bg-white text-black font-semibold'
                     : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 border border-zinc-800'
@@ -264,7 +263,7 @@ export const ProjectGallery: React.FC = () => {
                 setSearchQuery('');
                 setActiveCategory('all');
               }}
-              className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-mono hover:bg-zinc-800"
+              className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 text-xs font-medium hover:bg-zinc-800 cursor-pointer"
             >
               Reset Filters
             </button>
@@ -280,7 +279,7 @@ export const ProjectGallery: React.FC = () => {
             href={studentProfile.githubUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 font-mono flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white border border-zinc-700 font-medium flex items-center gap-1.5 transition-colors"
           >
             <Github className="w-3.5 h-3.5" />
             <span>Open github.com/{studentProfile.githubUsername} ↗</span>

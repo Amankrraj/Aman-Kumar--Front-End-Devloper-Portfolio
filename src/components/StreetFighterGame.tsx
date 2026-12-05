@@ -27,7 +27,34 @@ import {
   Medal,
   Trash2,
   Check,
+  Globe,
+  MapPin,
+  LogIn,
+  LogOut,
+  Sparkles,
 } from 'lucide-react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutUser,
+} from '../firebase';
 
 interface StreetFighterGameProps {
   soundEnabled: boolean;
@@ -51,18 +78,38 @@ type FighterAction =
   | 'ko'
   | 'victory';
 
+type FighterArchetype = 'karate' | 'thunder' | 'warrior' | 'shinobi';
+type ProjectileStyle = 'orb' | 'hammer' | 'chakra' | 'shuriken';
+type ArenaId = 'cny_festival' | 'mahabharata' | 'neon_dojo';
+
+interface ArenaPreset {
+  id: ArenaId;
+  name: 'Chinese New Year' | 'Mahabharata Kurukshetra' | 'Neon Rooftop Dojo';
+  shortName: string;
+  subtitle: string;
+  swatch: string;
+}
+
 interface FighterPreset {
   id: string;
-  name: string;
+  name: 'RYO' | 'THOR' | 'KAI' | 'SORA';
+  archetype: FighterArchetype;
   style: string;
+  tagline: string;
   primary: string;
   secondary: string;
   accent: string;
   skin: string;
   hair: string;
   specialName: string;
+  projectileStyle: ProjectileStyle;
+  projectileSpeed: number;
   speed: number;
   power: number;
+  jumpPower: number;
+  reachBonus: number;
+  scaleX: number;
+  scaleY: number;
 }
 
 interface FighterRuntime {
@@ -96,6 +143,7 @@ interface Projectile {
   damage: number;
   color: string;
   glow: string;
+  style: ProjectileStyle;
   isSuper: boolean;
   life: number;
 }
@@ -129,58 +177,114 @@ const FIGHTER_H = 112;
 const MAX_HP = 100;
 const MAX_ENERGY = 100;
 
+const ARENAS: ArenaPreset[] = [
+  {
+    id: 'cny_festival',
+    name: 'Chinese New Year',
+    shortName: 'Chinese New Year',
+    subtitle: 'Flying Dragons, Lanterns & Fireworks',
+    swatch: 'from-red-600 via-amber-500 to-rose-900',
+  },
+  {
+    id: 'mahabharata',
+    name: 'Mahabharata Kurukshetra',
+    shortName: 'Mahabharata',
+    subtitle: 'Dueling Soldiers, Chariots & Embers',
+    swatch: 'from-orange-500 via-amber-600 to-red-950',
+  },
+  {
+    id: 'neon_dojo',
+    name: 'Neon Rooftop Dojo',
+    shortName: 'Neon Dojo',
+    subtitle: 'Midnight Skyline & Cyber Lanterns',
+    swatch: 'from-indigo-500 via-slate-700 to-slate-950',
+  },
+];
+
 const FIGHTERS: FighterPreset[] = [
   {
     id: 'ryo',
     name: 'RYO',
+    archetype: 'karate',
     style: 'Shotokan Karate',
+    tagline: 'Balanced · Flowing Headband',
     primary: '#f8fafc',
     secondary: '#dc2626',
     accent: '#38bdf8',
     skin: '#f3c6a5',
     hair: '#18181b',
     specialName: 'HADOU WAVE',
+    projectileStyle: 'orb',
+    projectileSpeed: 8.6,
     speed: 4.5,
     power: 1.0,
+    jumpPower: 15.2,
+    reachBonus: 0,
+    scaleX: 1.0,
+    scaleY: 1.0,
   },
   {
-    id: 'kenji',
-    name: 'KENJI',
-    style: 'Flame Kickboxing',
-    primary: '#dc2626',
-    secondary: '#f59e0b',
-    accent: '#fb923c',
-    skin: '#f0bfa0',
+    id: 'thor',
+    name: 'THOR',
+    archetype: 'thunder',
+    style: 'Lightning King',
+    tagline: 'Storm God · Mjölnir Thunder',
+    primary: '#1e293b',
+    secondary: '#dc2626',
+    accent: '#38bdf8',
+    skin: '#f2c7a5',
     hair: '#facc15',
-    specialName: 'BLAZE SHOT',
-    speed: 5.0,
-    power: 0.96,
+    specialName: 'MJOLNIR STORM',
+    projectileStyle: 'hammer',
+    projectileSpeed: 9.6,
+    speed: 4.9,
+    power: 1.14,
+    jumpPower: 15.6,
+    reachBonus: 6,
+    scaleX: 1.1,
+    scaleY: 1.07,
   },
   {
     id: 'kai',
     name: 'KAI',
-    style: 'Iron Muay Thai',
-    primary: '#1e293b',
-    secondary: '#eab308',
-    accent: '#facc15',
-    skin: '#d99b72',
+    archetype: 'warrior',
+    style: 'Golden Maha-Warrior',
+    tagline: 'Royal Sword · Surya Chakra',
+    primary: '#7c2d12',
+    secondary: '#f59e0b',
+    accent: '#fde047',
+    skin: '#c98a5f',
     hair: '#09090b',
-    specialName: 'TIGER BLAST',
-    speed: 4.1,
-    power: 1.15,
+    specialName: 'SURYA CHAKRA',
+    projectileStyle: 'chakra',
+    projectileSpeed: 7.9,
+    speed: 4.0,
+    power: 1.2,
+    jumpPower: 14.2,
+    reachBonus: 10,
+    scaleX: 1.18,
+    scaleY: 1.08,
   },
   {
     id: 'sora',
     name: 'SORA',
+    archetype: 'shinobi',
     style: 'Shadow Ninjutsu',
+    tagline: 'Shadow Katana · Wind Shuriken',
     primary: '#0f172a',
     secondary: '#10b981',
     accent: '#34d399',
     skin: '#f5cfb6',
-    hair: '#334155',
-    specialName: 'TEMPEST ORB',
-    speed: 5.4,
+    hair: '#1e293b',
+    specialName: 'TEMPEST SHURIKEN',
+    projectileStyle: 'shuriken',
+    projectileSpeed: 10.6,
+    speed: 5.6,
     power: 0.92,
+    jumpPower: 16.8,
+    reachBonus: 5,
+    scaleX: 0.92,
+    scaleY: 0.96,
   },
 ];
 
@@ -210,15 +314,18 @@ interface TouchPrefs {
 
 interface LeaderboardEntry {
   id: string;
+  authorId?: string;
   playerName: string;
   score: number;
   fighter: string;
   opponent: string;
+  arena?: string;
   mode: string;
   roundsRecord: string;
   maxCombo: number;
   perfectRounds: number;
   createdAt: number;
+  source?: 'global' | 'local';
 }
 
 interface MatchRecord {
@@ -234,7 +341,7 @@ const TOUCH_PREFS_STORAGE_KEY = 'street_clash_touch_prefs_v1';
 const LEADERBOARD_STORAGE_KEY = 'street_clash_leaderboard_v1';
 const MATCH_RECORD_STORAGE_KEY = 'street_clash_match_record_v1';
 const LAST_PLAYER_NAME_STORAGE_KEY = 'street_clash_last_player_v1';
-const MAX_LEADERBOARD_ENTRIES = 20;
+const MAX_LEADERBOARD_ENTRIES = 100;
 
 const DEFAULT_MATCH_RECORD: MatchRecord = {
   wins: 0,
@@ -244,8 +351,29 @@ const DEFAULT_MATCH_RECORD: MatchRecord = {
   bestCombo: 0,
 };
 
+function dedupeBestPerPlayer(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+  const bestByPlayer = new Map<string, LeaderboardEntry>();
+  for (const entry of entries) {
+    const playerKey = entry.authorId
+      ? `uid:${entry.authorId}`
+      : `name:${entry.playerName.trim().toLowerCase()}`;
+    const existing = bestByPlayer.get(playerKey);
+    if (
+      !existing ||
+      entry.score > existing.score ||
+      (entry.score === existing.score && entry.maxCombo > existing.maxCombo) ||
+      (entry.score === existing.score &&
+        entry.maxCombo === existing.maxCombo &&
+        entry.createdAt > existing.createdAt)
+    ) {
+      bestByPlayer.set(playerKey, entry);
+    }
+  }
+  return Array.from(bestByPlayer.values());
+}
+
 function sortLeaderboardEntries(entries: LeaderboardEntry[]): LeaderboardEntry[] {
-  return [...entries]
+  return dedupeBestPerPlayer(entries)
     .sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
       if (b.maxCombo !== a.maxCombo) return b.maxCombo - a.maxCombo;
@@ -272,15 +400,18 @@ function loadStoredLeaderboard(): LeaderboardEntry[] {
       )
       .map((item) => ({
         id: item.id,
+        authorId: typeof item.authorId === 'string' ? item.authorId : undefined,
         playerName: item.playerName.slice(0, 18) || 'Fighter',
         score: Math.max(0, Math.round(item.score)),
         fighter: typeof item.fighter === 'string' ? item.fighter : 'RYO',
         opponent: typeof item.opponent === 'string' ? item.opponent : 'CPU',
+        arena: typeof item.arena === 'string' ? item.arena : 'Chinese New Year',
         mode: typeof item.mode === 'string' ? item.mode : 'vs CPU',
         roundsRecord: typeof item.roundsRecord === 'string' ? item.roundsRecord : '2-0',
         maxCombo: typeof item.maxCombo === 'number' ? Math.max(0, Math.round(item.maxCombo)) : 0,
         perfectRounds: typeof item.perfectRounds === 'number' ? Math.max(0, Math.round(item.perfectRounds)) : 0,
         createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+        source: 'local' as const,
       }));
     return sortLeaderboardEntries(sanitized);
   } catch {
@@ -564,7 +695,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const [mode, setMode] = useState<GameMode>('cpu');
   const [difficulty, setDifficulty] = useState<CpuDifficulty>('fighter');
   const [p1Choice, setP1Choice] = useState<number>(0);
-  const [p2Choice, setP2Choice] = useState<number>(1);
+  const [p2Choice, setP2Choice] = useState<number>(2);
+  const [arenaChoice, setArenaChoice] = useState<ArenaId>('cny_festival');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isPortrait, setIsPortrait] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
@@ -586,6 +718,16 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   } | null>(null);
   const [touchCursors, setTouchCursors] = useState<Array<{ id: number; x: number; y: number }>>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => loadStoredLeaderboard());
+  const [globalLeaderboard, setGlobalLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [globalLoading, setGlobalLoading] = useState<boolean>(true);
+  const [globalError, setGlobalError] = useState<string>('');
+  const [leaderboardScope, setLeaderboardScope] = useState<'global' | 'local'>('global');
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isPublishingGlobal, setIsPublishingGlobal] = useState<boolean>(false);
+  const [globalPublishStatus, setGlobalPublishStatus] = useState<
+    'idle' | 'published' | 'local_only' | 'error'
+  >('idle');
+  const [globalPublishMsg, setGlobalPublishMsg] = useState<string>('');
   const [matchRecord, setMatchRecord] = useState<MatchRecord>(() => loadStoredMatchRecord());
   const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
   const [confirmClearBoard, setConfirmClearBoard] = useState<boolean>(false);
@@ -620,6 +762,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const matchStateRef = useRef<MatchState>('TITLE_MENU');
   const modeRef = useRef<GameMode>('cpu');
   const difficultyRef = useRef<CpuDifficulty>('fighter');
+  const arenaRef = useRef<ArenaId>('cny_festival');
   const keyBindingsRef = useRef<KeyBindings>(keyBindings);
   const p1WinsRef = useRef(0);
   const p2WinsRef = useRef(0);
@@ -663,7 +806,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   });
 
   const p1Ref = useRef<FighterRuntime>(createFighter(FIGHTERS[0], 190, 1));
-  const p2Ref = useRef<FighterRuntime>(createFighter(FIGHTERS[1], STAGE_W - 190, -1));
+  const p2Ref = useRef<FighterRuntime>(createFighter(FIGHTERS[2], STAGE_W - 190, -1));
   const projectilesRef = useRef<Projectile[]>([]);
   const sparksRef = useRef<Spark[]>([]);
   const calloutsRef = useRef<FloatingCallout[]>([]);
@@ -675,6 +818,75 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   useEffect(() => {
     difficultyRef.current = difficulty;
   }, [difficulty]);
+
+  useEffect(() => {
+    arenaRef.current = arenaChoice;
+  }, [arenaChoice]);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      if (user?.displayName) {
+        setWinnerNameInput((prev) => {
+          if (prev.trim()) return prev;
+          return user.displayName!.replace(/[^a-zA-Z0-9 _\-.]/g, '').trim().slice(0, 18);
+        });
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  // Global Firestore Leaderboard Live Sync (Visible to ALL users across devices)
+  useEffect(() => {
+    const path = 'leaderboard';
+    const q = query(
+      collection(db, path),
+      where('score', '>=', 0),
+      orderBy('score', 'desc'),
+      limit(MAX_LEADERBOARD_ENTRIES)
+    );
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const rows: LeaderboardEntry[] = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
+          const createdMillis =
+            d.createdAt && typeof d.createdAt.toMillis === 'function'
+              ? d.createdAt.toMillis()
+              : Date.now();
+          return {
+            id: docSnap.id,
+            authorId: typeof d.authorId === 'string' ? d.authorId : undefined,
+            playerName: typeof d.playerName === 'string' ? d.playerName : 'Fighter',
+            score: typeof d.score === 'number' ? d.score : 0,
+            fighter: typeof d.fighter === 'string' ? d.fighter : 'RYO',
+            opponent: typeof d.opponent === 'string' ? d.opponent : 'KAI',
+            arena: typeof d.arena === 'string' ? d.arena : 'Chinese New Year',
+            mode: typeof d.mode === 'string' ? d.mode : 'vs CPU',
+            roundsRecord: typeof d.roundsRecord === 'string' ? d.roundsRecord : '2-0',
+            maxCombo: typeof d.maxCombo === 'number' ? d.maxCombo : 0,
+            perfectRounds: typeof d.perfectRounds === 'number' ? d.perfectRounds : 0,
+            createdAt: createdMillis,
+            source: 'global',
+          };
+        });
+        setGlobalLeaderboard(sortLeaderboardEntries(rows));
+        setGlobalLoading(false);
+        setGlobalError('');
+      },
+      (error) => {
+        setGlobalLoading(false);
+        setGlobalError('Global leaderboard offline — showing saved device scores.');
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
+        } catch {
+          // Structured error logged for diagnostics; keep game playable offline
+        }
+      }
+    );
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     keyBindingsRef.current = keyBindings;
@@ -1069,6 +1281,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     setScoreSubmitted(false);
     setSavedRank(null);
     setSavedEntryId(null);
+    setGlobalPublishStatus('idle');
+    setGlobalPublishMsg('');
     setConfirmClearBoard(false);
     setShowControlsModal(false);
     setShowLeaderboardModal(false);
@@ -1108,67 +1322,219 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     setShowLeaderboardModal(true);
   }, []);
 
+  const publishEntryToGlobal = useCallback(
+    async (entry: LeaderboardEntry, activeUser: User) => {
+      const globalDocId = `player_${activeUser.uid}`;
+      const path = `leaderboard/${globalDocId}`;
+      // Strictly sanitize payload to match firebase-blueprint.json & firestore.rules verbatim
+      const safeName =
+        entry.playerName.replace(/[^a-zA-Z0-9 _\-.]/g, '').trim().slice(0, 18) || 'Fighter';
+      const safeScore = Math.max(0, Math.min(100000, Math.round(entry.score)));
+      const allowedFighters = ['RYO', 'THOR', 'KENJI', 'KAI', 'SORA'];
+      const safeFighter = allowedFighters.includes(entry.fighter) ? entry.fighter : 'RYO';
+      const safeOpponent = allowedFighters.includes(entry.opponent) ? entry.opponent : 'KAI';
+      const allowedArenas = [
+        'Chinese New Year',
+        'Mahabharata Kurukshetra',
+        'Neon Rooftop Dojo',
+      ];
+      const safeArena =
+        entry.arena && allowedArenas.includes(entry.arena) ? entry.arena : 'Chinese New Year';
+      const allowedRounds = ['2-0', '2-1', '1-0', '1-2', '0-2', '1-1', '0-0'];
+      const safeRounds = allowedRounds.includes(entry.roundsRecord) ? entry.roundsRecord : '2-0';
+
+      try {
+        const docRef = doc(db, 'leaderboard', globalDocId);
+        let existingBestScore = -1;
+        try {
+          const existingSnap = await getDoc(docRef);
+          if (existingSnap.exists()) {
+            const d = existingSnap.data();
+            if (typeof d.score === 'number') {
+              existingBestScore = d.score;
+            }
+          }
+        } catch {
+          // Proceed to write if read check unavailable
+        }
+
+        if (existingBestScore > safeScore) {
+          setSavedEntryId(globalDocId);
+          setGlobalPublishStatus('published');
+          setGlobalPublishMsg(
+            `Your all-time Best Score (${existingBestScore.toLocaleString()} PTS) stays on the Global Leaderboard!`
+          );
+          setLeaderboardScope('global');
+          return;
+        }
+
+        await setDoc(docRef, {
+          authorId: activeUser.uid,
+          playerName: safeName,
+          score: safeScore,
+          fighter: safeFighter,
+          opponent: safeOpponent,
+          arena: safeArena,
+          mode: entry.mode.slice(0, 24) || 'vs CPU',
+          roundsRecord: safeRounds,
+          maxCombo: Math.max(0, Math.min(99, Math.round(entry.maxCombo))),
+          perfectRounds: Math.max(0, Math.min(3, Math.round(entry.perfectRounds))),
+          createdAt: serverTimestamp(),
+        });
+        setSavedEntryId(globalDocId);
+        setGlobalPublishStatus('published');
+        setGlobalPublishMsg(
+          existingBestScore >= 0
+            ? `New Personal Best (${safeScore.toLocaleString()} PTS) updated on Global Leaderboard!`
+            : `Your Best Score (${safeScore.toLocaleString()} PTS) is live for all players!`
+        );
+        setLeaderboardScope('global');
+      } catch (error) {
+        setGlobalPublishStatus('error');
+        setGlobalPublishMsg('Saved on this device. Could not sync globally right now.');
+        try {
+          handleFirestoreError(error, OperationType.WRITE, path);
+        } catch {
+          // Structured error logged
+        }
+      }
+    },
+    []
+  );
+
   const handleSaveLeaderboardScore = useCallback(
-    (e: React.FormEvent) => {
+    async (e: React.FormEvent) => {
       e.preventDefault();
-      if (scoreSubmitted) return;
+      if (isPublishingGlobal) return;
+      if (scoreSubmitted && globalPublishStatus === 'published') return;
 
       const winner = hud.matchWinner;
-      const isEligible = winner === 'P1' || (mode === '2p' && winner === 'P2');
-      if (!isEligible) return;
+      if (!winner) return;
 
-      const trimmed = winnerNameInput.trim().slice(0, 18);
-      const finalName = trimmed || (winner === 'P2' ? 'Player 2' : 'Fighter');
+      const isP2Submitting = mode === '2p' && winner === 'P2';
+      const sanitizedName = winnerNameInput
+        .replace(/[^a-zA-Z0-9 _\-.]/g, '')
+        .trim()
+        .slice(0, 18);
+      const finalName = sanitizedName || (isP2Submitting ? 'Player 2' : 'Fighter');
       try {
         localStorage.setItem(LAST_PLAYER_NAME_STORAGE_KEY, finalName);
       } catch {
         // ignore
       }
 
-      const winnerFighter = winner === 'P1' ? p1Ref.current.preset.name : p2Ref.current.preset.name;
-      const opponentFighter = winner === 'P1' ? p2Ref.current.preset.name : p1Ref.current.preset.name;
+      const activeFighter = isP2Submitting ? p2Ref.current.preset.name : p1Ref.current.preset.name;
+      const opponentFighter = isP2Submitting ? p1Ref.current.preset.name : p2Ref.current.preset.name;
+      const arenaPreset = ARENAS.find((a) => a.id === arenaRef.current) || ARENAS[0];
       const diffLabel =
         difficulty === 'master' ? 'Master' : difficulty === 'rookie' ? 'Rookie' : 'Fighter';
-      const modeLabel = mode === 'cpu' ? `vs CPU (${diffLabel})` : `2P (${winner})`;
-      const roundsRecord =
-        winner === 'P1' ? `${hud.p1Wins}-${hud.p2Wins}` : `${hud.p2Wins}-${hud.p1Wins}`;
+      const modeLabel = mode === 'cpu' ? `vs CPU (${diffLabel})` : `2P (${isP2Submitting ? 'P2' : 'P1'})`;
+      const roundsRecord = isP2Submitting
+        ? `${hud.p2Wins}-${hud.p1Wins}`
+        : `${hud.p1Wins}-${hud.p2Wins}`;
 
+      const entryId = savedEntryId || `sc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const newEntry: LeaderboardEntry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        id: entryId,
+        authorId: authUser?.uid,
         playerName: finalName,
-        score: hud.winnerScore,
-        fighter: winnerFighter,
+        score: Math.max(0, Math.min(100000, Math.round(hud.winnerScore))),
+        fighter: activeFighter,
         opponent: opponentFighter,
+        arena: arenaPreset.name,
         mode: modeLabel,
         roundsRecord,
         maxCombo: hud.winnerMaxCombo,
         perfectRounds: hud.winnerPerfectRounds,
         createdAt: Date.now(),
+        source: 'local',
       };
 
-      setLeaderboard((prev) => {
-        const next = sortLeaderboardEntries([...prev, newEntry]);
-        const idx = next.findIndex((item) => item.id === newEntry.id);
-        setSavedRank(idx >= 0 ? idx + 1 : null);
-        return next;
-      });
-      setWinnerNameInput(finalName);
-      setSavedEntryId(newEntry.id);
-      setScoreSubmitted(true);
+      // 1. Always save locally first (deduplicating per player so each player keeps their Best Score)
+      if (!scoreSubmitted) {
+        setLeaderboard((prev) => {
+          const next = sortLeaderboardEntries([...prev, newEntry]);
+          const key = newEntry.authorId
+            ? `uid:${newEntry.authorId}`
+            : `name:${newEntry.playerName.trim().toLowerCase()}`;
+          const idx = next.findIndex(
+            (item) =>
+              (item.authorId ? `uid:${item.authorId}` : `name:${item.playerName.trim().toLowerCase()}`) ===
+              key
+          );
+          setSavedRank(idx >= 0 ? idx + 1 : null);
+          return next;
+        });
+        setWinnerNameInput(finalName);
+        setSavedEntryId(newEntry.id);
+        setScoreSubmitted(true);
+      }
+
+      // 2. Publish/Update player's Best Score on Firebase Global Leaderboard
+      setIsPublishingGlobal(true);
+      try {
+        let user = auth.currentUser;
+        if (!user) {
+          const cred = await signInWithGoogle();
+          user = cred.user;
+        }
+        if (user) {
+          await publishEntryToGlobal(newEntry, user);
+        } else {
+          setGlobalPublishStatus('local_only');
+          setGlobalPublishMsg('Saved on this device. Sign in with Google to post globally.');
+        }
+      } catch {
+        setGlobalPublishStatus('local_only');
+        setGlobalPublishMsg('Saved locally on this device. Tap below to sign in & post globally.');
+      } finally {
+        setIsPublishingGlobal(false);
+      }
     },
     [
+      authUser?.uid,
       difficulty,
+      globalPublishStatus,
       hud.matchWinner,
       hud.p1Wins,
       hud.p2Wins,
       hud.winnerMaxCombo,
       hud.winnerPerfectRounds,
       hud.winnerScore,
+      isPublishingGlobal,
       mode,
+      publishEntryToGlobal,
+      savedEntryId,
       scoreSubmitted,
       winnerNameInput,
     ]
   );
+
+  const handleDeleteGlobalEntry = useCallback(async (entryId: string) => {
+    if (!auth.currentUser) return;
+    const path = `leaderboard/${entryId}`;
+    try {
+      await deleteDoc(doc(db, 'leaderboard', entryId));
+    } catch (error) {
+      try {
+        handleFirestoreError(error, OperationType.DELETE, path);
+      } catch {
+        // Structured error logged
+      }
+    }
+  }, []);
+
+  const handleGoogleAuthToggle = useCallback(async () => {
+    try {
+      if (authUser) {
+        await signOutUser();
+      } else {
+        await signInWithGoogle();
+      }
+    } catch {
+      // User closed popup or auth cancelled
+    }
+  }, [authUser]);
 
   const handleClearLeaderboard = useCallback(() => {
     if (!confirmClearBoard) {
@@ -1306,11 +1672,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           owner,
           x: fighter.x + fighter.facing * 42,
           y: fighter.y - 68,
-          vx: fighter.facing * 8.6,
-          radius: 15,
+          vx: fighter.facing * fighter.preset.projectileSpeed,
+          radius: fighter.preset.projectileStyle === 'chakra' ? 17 : 15,
           damage: Math.round(13 * fighter.preset.power),
           color: fighter.preset.accent,
           glow: fighter.preset.secondary,
+          style: fighter.preset.projectileStyle,
           isSuper: false,
           life: 110,
         });
@@ -1333,11 +1700,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           owner,
           x: fighter.x + fighter.facing * 48,
           y: fighter.y - 68,
-          vx: fighter.facing * 11.2,
+          vx: fighter.facing * (fighter.preset.projectileSpeed + 2.4),
           radius: 26,
           damage: Math.round(28 * fighter.preset.power),
           color: '#ffffff',
           glow: fighter.preset.accent,
+          style: fighter.preset.projectileStyle,
           isSuper: true,
           life: 120,
         });
@@ -1474,24 +1842,19 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           p1ScoreRef.current = Math.round(p1ScoreRef.current * multiplier);
         }
 
-        const winnerScore =
-          finalWinner === 'P2' ? p2ScoreRef.current : p1ScoreRef.current;
-        const winnerMaxCombo =
-          finalWinner === 'P2' ? p2MaxComboRef.current : p1MaxComboRef.current;
-        const winnerPerfectRounds =
-          finalWinner === 'P2' ? p2PerfectRef.current : p1PerfectRef.current;
+        const isP2WinnerIn2P = modeRef.current === '2p' && finalWinner === 'P2';
+        const winnerScore = isP2WinnerIn2P ? p2ScoreRef.current : p1ScoreRef.current;
+        const winnerMaxCombo = isP2WinnerIn2P ? p2MaxComboRef.current : p1MaxComboRef.current;
+        const winnerPerfectRounds = isP2WinnerIn2P ? p2PerfectRef.current : p1PerfectRef.current;
 
-        // Update persistent local match record
+        // Update persistent local match record (always tracks player's highest Best Score)
         setMatchRecord((prev) => {
           if (modeRef.current === 'cpu') {
             return {
               wins: prev.wins + (finalWinner === 'P1' ? 1 : 0),
               losses: prev.losses + (finalWinner === 'P2' ? 1 : 0),
               draws: prev.draws + (finalWinner === 'DRAW' ? 1 : 0),
-              bestScore:
-                finalWinner === 'P1'
-                  ? Math.max(prev.bestScore, p1ScoreRef.current)
-                  : prev.bestScore,
+              bestScore: Math.max(prev.bestScore, p1ScoreRef.current),
               bestCombo: Math.max(prev.bestCombo, p1MaxComboRef.current),
             };
           }
@@ -1499,10 +1862,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             wins: prev.wins + (finalWinner === 'P1' || finalWinner === 'P2' ? 1 : 0),
             losses: prev.losses,
             draws: prev.draws + (finalWinner === 'DRAW' ? 1 : 0),
-            bestScore:
-              finalWinner === 'P1' || finalWinner === 'P2'
-                ? Math.max(prev.bestScore, winnerScore)
-                : prev.bestScore,
+            bestScore: Math.max(prev.bestScore, p1ScoreRef.current, p2ScoreRef.current),
             bestCombo: Math.max(prev.bestCombo, p1MaxComboRef.current, p2MaxComboRef.current),
           };
         });
@@ -1601,7 +1961,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           fighter.actionTimer >= (fighter.action === 'punch' ? 4 : 7) &&
           fighter.actionTimer <= (fighter.action === 'punch' ? 10 : 15)
         ) {
-          const reach = fighter.action === 'punch' ? 68 : 84;
+          const reach = (fighter.action === 'punch' ? 68 : 84) + fighter.preset.reachBonus;
           const dist = Math.abs(fighter.x - opponent.x);
           const inFront = (opponent.x - fighter.x) * fighter.facing > -14;
           const yOverlap = Math.abs(fighter.y - opponent.y) < 76;
@@ -1652,9 +2012,9 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         }
 
         if (jump && fighter.y >= GROUND_Y) {
-          fighter.vy = -15.6;
+          fighter.vy = -fighter.preset.jumpPower;
           fighter.action = 'jump';
-          spawnSparks(fighter.x, GROUND_Y, '#94a3b8', 5, 2.5);
+          spawnSparks(fighter.x, GROUND_Y, fighter.preset.accent, 6, 2.8);
         }
       }
 
@@ -1755,20 +2115,22 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       ctx.save();
       ctx.translate(f.x, f.y);
 
-      // Ground shadow
+      const arch = f.preset.archetype;
+
+      // Ground shadow scaled to fighter build
       const heightRatio = Math.max(0.35, 1 - (GROUND_Y - f.y) / 180);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
       ctx.beginPath();
-      ctx.ellipse(0, 4, 28 * heightRatio, 7 * heightRatio, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 4, 28 * f.preset.scaleX * heightRatio, 7 * heightRatio, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.scale(f.facing, 1);
+      ctx.scale(f.facing * f.preset.scaleX, f.preset.scaleY);
 
       const bob =
         f.action === 'idle'
-          ? Math.sin(f.animTick * 0.14) * 3
+          ? Math.sin(f.animTick * (arch === 'shinobi' ? 0.2 : 0.14)) * (arch === 'warrior' ? 2.2 : 3.2)
           : f.action === 'walk'
-          ? Math.abs(Math.sin(f.animTick * 0.24)) * -4
+          ? Math.abs(Math.sin(f.animTick * 0.24)) * -4.5
           : 0;
 
       const crouchOffset = f.action === 'crouch' ? 24 : 0;
@@ -1776,7 +2138,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       const hurtLean = f.action === 'hurt' ? -10 : 0;
 
       if (f.action === 'ko') {
-        // Knocked out lying flat
         ctx.translate(0, -14);
         ctx.rotate(-Math.PI / 2);
       } else {
@@ -1787,10 +2148,10 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       if (f.energy >= MAX_ENERGY && f.action !== 'ko') {
         ctx.save();
         ctx.strokeStyle = f.preset.accent;
-        ctx.globalAlpha = 0.35 + Math.sin(f.animTick * 0.25) * 0.2;
+        ctx.globalAlpha = 0.38 + Math.sin(f.animTick * 0.25) * 0.22;
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.ellipse(0, -56, 30, 56, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -58, 32, 58, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -1798,18 +2159,97 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       const hipY = -44;
       const shoulderY = -84;
       const headY = -100;
+      const wave = Math.sin(f.animTick * 0.22) * 4.5;
+
+      // ARCHETYPE BACK ACCESSORIES (Drawn behind body)
+      if (arch === 'shinobi') {
+        // Empty lacquered katana scabbard (saya) strapped diagonally across back (blade is drawn in hand!)
+        ctx.save();
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(-21, shoulderY - 11);
+        ctx.lineTo(14, hipY + 4);
+        ctx.stroke();
+        // Silver scabbard collar (koiguchi) & emerald cord wrap
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(-22, shoulderY - 12);
+        ctx.lineTo(-19, shoulderY - 9);
+        ctx.stroke();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-12, shoulderY - 4);
+        ctx.lineTo(-6, shoulderY + 1);
+        ctx.stroke();
+        ctx.restore();
+
+        // Long billowing ninja emerald scarf
+        ctx.strokeStyle = f.preset.secondary;
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-6, shoulderY + 2);
+        ctx.quadraticCurveTo(-28, shoulderY + 6 + wave, -44, shoulderY + 18 - wave);
+        ctx.stroke();
+      } else if (arch === 'warrior') {
+        // Flowing royal saffron/gold battle cape sash behind shoulders
+        ctx.fillStyle = 'rgba(234, 88, 12, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(-12, shoulderY + 2);
+        ctx.quadraticCurveTo(-30, shoulderY + 24 + wave * 0.7, -34, hipY + 16 - wave * 0.5);
+        ctx.lineTo(-14, hipY + 8);
+        ctx.closePath();
+        ctx.fill();
+      } else if (arch === 'thunder') {
+        // THOR: Majestic billowing royal crimson Asgardian war cape
+        ctx.save();
+        const capeGrad = ctx.createLinearGradient(-44, shoulderY, -8, hipY + 34);
+        capeGrad.addColorStop(0, '#dc2626');
+        capeGrad.addColorStop(0.65, '#991b1b');
+        capeGrad.addColorStop(1, '#450a0a');
+        ctx.fillStyle = capeGrad;
+        ctx.beginPath();
+        ctx.moveTo(-12, shoulderY + 1);
+        ctx.quadraticCurveTo(-38, shoulderY + 28 + wave * 0.9, -46, hipY + 32 - wave * 0.85);
+        ctx.lineTo(-22, hipY + 35 + wave * 0.5);
+        ctx.quadraticCurveTo(-18, hipY + 10, -10, shoulderY + 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Subtle crackling ambient electric storm arcs around Thor
+        if (f.animTick % 5 < 3 || f.action === 'special' || f.action === 'super' || f.action === 'victory') {
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+          ctx.lineWidth = 1.8;
+          const jitter = Math.sin(f.animTick * 1.7) * 5;
+          ctx.beginPath();
+          ctx.moveTo(-26, shoulderY + 8);
+          ctx.lineTo(-33 + jitter, shoulderY + 24);
+          ctx.lineTo(-24 - jitter * 0.5, hipY - 4);
+          ctx.lineTo(-31 + jitter, hipY + 14);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Legs (distinct leg silhouettes & boots/wraps)
+      ctx.lineCap = 'round';
+      ctx.lineWidth = arch === 'warrior' ? 14 : arch === 'thunder' ? 13 : arch === 'shinobi' ? 10.5 : 12;
+      ctx.strokeStyle = arch === 'warrior' ? '#9a3412' : arch === 'thunder' ? '#1e293b' : f.preset.primary;
 
       // Back Leg
-      ctx.lineCap = 'round';
-      ctx.lineWidth = 12;
-      ctx.strokeStyle = f.preset.primary;
       ctx.beginPath();
       ctx.moveTo(-6, hipY);
       ctx.lineTo(-14 - walkSwing * 0.6, -22);
       ctx.lineTo(-18 - walkSwing, -2);
       ctx.stroke();
 
-      // Front Leg (extended during kick!)
+      // Front Leg (extended during kick)
       ctx.beginPath();
       ctx.moveTo(6, hipY);
       if (f.action === 'kick') {
@@ -1824,36 +2264,165 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       }
       ctx.stroke();
 
-      // Kick flash arc
-      if (f.action === 'kick' && f.actionTimer >= 6 && f.actionTimer <= 16) {
-        ctx.strokeStyle = f.preset.accent;
-        ctx.lineWidth = 4;
+      // Shin wraps / armored greaves
+      if (arch === 'warrior' || arch === 'shinobi' || arch === 'thunder') {
+        ctx.strokeStyle = arch === 'thunder' ? '#94a3b8' : f.preset.secondary;
+        ctx.lineWidth = arch === 'warrior' || arch === 'thunder' ? 6 : 4;
         ctx.beginPath();
-        ctx.arc(24, hipY - 14, 38, -0.7, 0.5);
+        ctx.moveTo(-16 - walkSwing * 0.8, -13);
+        ctx.lineTo(-18 - walkSwing, -3);
+        if (f.action !== 'kick') {
+          ctx.moveTo(15 + walkSwing * 0.8, -13);
+          ctx.lineTo(16 + walkSwing, -3);
+        }
         ctx.stroke();
       }
 
-      // Torso (Martial Arts Gi)
-      ctx.fillStyle = f.preset.primary;
-      ctx.beginPath();
-      ctx.roundRect(-16, shoulderY, 32, 44, 6);
-      ctx.fill();
+      // Kick flash arc (unique color & flare per archetype)
+      if (f.action === 'kick' && f.actionTimer >= 6 && f.actionTimer <= 16) {
+        ctx.save();
+        ctx.strokeStyle = f.preset.accent;
+        ctx.lineWidth = arch === 'thunder' ? 5.5 : 4;
+        ctx.beginPath();
+        ctx.arc(24, hipY - 14, arch === 'warrior' || arch === 'thunder' ? 44 : 38, -0.75, 0.55);
+        ctx.stroke();
+        if (arch === 'thunder') {
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(34, hipY - 28);
+          ctx.lineTo(48, hipY - 22);
+          ctx.lineTo(42, hipY - 13);
+          ctx.lineTo(62, hipY - 16);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
-      // Gi Sash / Belt
-      ctx.fillStyle = f.preset.secondary;
-      ctx.fillRect(-16, hipY - 8, 32, 7);
-      // V-neck trim
-      ctx.strokeStyle = f.preset.secondary;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-8, shoulderY);
-      ctx.lineTo(2, shoulderY + 18);
-      ctx.lineTo(10, shoulderY);
-      ctx.stroke();
+      // TORSO (Distinct Costume per Character!)
+      if (arch === 'karate') {
+        // RYO: Crisp white karate gi + black belt with knotted tails
+        ctx.fillStyle = f.preset.primary;
+        ctx.beginPath();
+        ctx.roundRect(-16, shoulderY, 32, 44, 6);
+        ctx.fill();
+        // Gi lapel
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-8, shoulderY);
+        ctx.lineTo(2, shoulderY + 19);
+        ctx.lineTo(10, shoulderY);
+        ctx.stroke();
+        // Black martial-arts belt
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(-17, hipY - 8, 34, 7);
+        ctx.strokeStyle = '#09090b';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(4, hipY - 3);
+        ctx.lineTo(10, hipY + 12);
+        ctx.stroke();
+      } else if (arch === 'thunder') {
+        // THOR: Forged gunmetal Asgardian scale armor + 6 glowing storm discs + silver pauldrons
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.roundRect(-18, shoulderY, 36, 44, 7);
+        ctx.fill();
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.roundRect(-15, shoulderY + 2, 30, 34, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // 6 Iconic Glowing Asgardian Storm Armor Discs
+        const discCols = [-7, 7];
+        const discRows = [shoulderY + 9, shoulderY + 20, shoulderY + 30];
+        for (const dx of discCols) {
+          for (const dy of discRows) {
+            ctx.fillStyle = '#cbd5e1';
+            ctx.beginPath();
+            ctx.arc(dx, dy, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(dx, dy, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Heavy Silver-Steel Shoulder Pauldrons + Gold Cape Clasps
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(-16, shoulderY + 4, 8.5, Math.PI, Math.PI * 2);
+        ctx.arc(16, shoulderY + 4, 8.5, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(-11, shoulderY + 4, 3, 0, Math.PI * 2);
+        ctx.arc(11, shoulderY + 4, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Nordic Crimson & Silver War Belt
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(-18, hipY - 9, 36, 8);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(-6, hipY - 9, 12, 8);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(-3, hipY - 7, 6, 4);
+      } else if (arch === 'warrior') {
+        // KAI: Broad bare/armored Maha-Warrior chest with golden kavacha breastplate & pauldrons
+        ctx.fillStyle = f.preset.skin;
+        ctx.beginPath();
+        ctx.roundRect(-18, shoulderY, 36, 44, 7);
+        ctx.fill();
+        // Golden royal chest armor (Kavacha)
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.moveTo(-17, shoulderY + 2);
+        ctx.lineTo(17, shoulderY + 2);
+        ctx.lineTo(13, shoulderY + 24);
+        ctx.lineTo(0, shoulderY + 30);
+        ctx.lineTo(-13, shoulderY + 24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        // Armored shoulder pauldrons
+        ctx.fillStyle = '#eab308';
+        ctx.beginPath();
+        ctx.arc(-16, shoulderY + 5, 9, Math.PI, Math.PI * 2);
+        ctx.arc(16, shoulderY + 5, 9, Math.PI, Math.PI * 2);
+        ctx.fill();
+        // Royal waist armor sash
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(-18, hipY - 9, 36, 9);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(-5, hipY - 9, 10, 9);
+      } else {
+        // SORA: Sleek obsidian shinobi bodysuit with emerald chest straps
+        ctx.fillStyle = f.preset.primary;
+        ctx.beginPath();
+        ctx.roundRect(-14, shoulderY, 28, 43, 6);
+        ctx.fill();
+        ctx.strokeStyle = f.preset.secondary;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-12, shoulderY + 2);
+        ctx.lineTo(12, hipY - 6);
+        ctx.moveTo(12, shoulderY + 2);
+        ctx.lineTo(-12, hipY - 6);
+        ctx.stroke();
+        ctx.fillStyle = f.preset.secondary;
+        ctx.fillRect(-14, hipY - 7, 28, 5);
+      }
 
       // Back Arm
-      ctx.lineWidth = 10;
-      ctx.strokeStyle = f.preset.skin;
+      ctx.lineWidth = arch === 'warrior' || arch === 'thunder' ? 11.5 : 9.5;
+      ctx.strokeStyle = arch === 'shinobi' ? '#0f172a' : arch === 'thunder' ? '#334155' : f.preset.skin;
       ctx.beginPath();
       ctx.moveTo(-10, shoulderY + 6);
       if (f.action === 'block') {
@@ -1865,42 +2434,147 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       }
       ctx.stroke();
 
-      // Head
+      // HEAD & UNIQUE HAIR / HEADGEAR PER ARCHETYPE
       ctx.fillStyle = f.preset.skin;
       ctx.beginPath();
       ctx.arc(0, headY, 14, 0, Math.PI * 2);
       ctx.fill();
 
-      // Hair
-      ctx.fillStyle = f.preset.hair;
-      ctx.beginPath();
-      ctx.arc(-1, headY - 4, 14, Math.PI, Math.PI * 2);
-      ctx.fill();
+      if (arch === 'karate') {
+        // RYO: Dark spiky hair + flowing red hachimaki headband
+        ctx.fillStyle = f.preset.hair;
+        ctx.beginPath();
+        ctx.arc(-1, headY - 4, 14, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-12, headY - 10);
+        ctx.lineTo(-8, headY - 21);
+        ctx.lineTo(0, headY - 14);
+        ctx.lineTo(5, headY - 22);
+        ctx.lineTo(11, headY - 11);
+        ctx.closePath();
+        ctx.fill();
+        // Red headband + ribbon
+        ctx.fillStyle = f.preset.secondary;
+        ctx.fillRect(-14, headY - 7, 28, 4.5);
+        ctx.strokeStyle = f.preset.secondary;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-14, headY - 5);
+        ctx.quadraticCurveTo(-25, headY - 4 + wave, -34, headY + 4 - wave);
+        ctx.stroke();
+        // Eyes
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(5, headY - 2, 4.5, 2.5);
+      } else if (arch === 'thunder') {
+        // THOR: Flowing golden Viking hair + golden beard + gleaming winged silver Nordic helmet + electric cyan eyes
+        // Golden mane flowing behind helmet
+        ctx.fillStyle = '#eab308';
+        ctx.beginPath();
+        ctx.moveTo(-10, headY - 4);
+        ctx.quadraticCurveTo(-22, headY + 4 + wave * 0.4, -18, headY + 17);
+        ctx.lineTo(-6, headY + 12);
+        ctx.closePath();
+        ctx.fill();
 
-      // Headband + trailing ribbon
-      ctx.fillStyle = f.preset.secondary;
-      ctx.fillRect(-14, headY - 7, 28, 4.5);
-      const wave = Math.sin(f.animTick * 0.2) * 4;
-      ctx.strokeStyle = f.preset.secondary;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(-14, headY - 5);
-      ctx.quadraticCurveTo(-24, headY - 4 + wave, -32, headY + 3 - wave);
-      ctx.stroke();
+        // Sculpted golden Viking beard along jaw
+        ctx.fillStyle = '#ca8a04';
+        ctx.beginPath();
+        ctx.moveTo(-4, headY + 5);
+        ctx.lineTo(14, headY + 5);
+        ctx.lineTo(11, headY + 15);
+        ctx.lineTo(3, headY + 17);
+        ctx.lineTo(-5, headY + 11);
+        ctx.closePath();
+        ctx.fill();
 
-      // Eyes
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(5, headY - 2, 4, 2.5);
+        // Gleaming Silver Asgardian Helmet Dome & Brow Guard
+        const helmGrad = ctx.createLinearGradient(-15, headY - 17, 15, headY - 2);
+        helmGrad.addColorStop(0, '#94a3b8');
+        helmGrad.addColorStop(0.5, '#f8fafc');
+        helmGrad.addColorStop(1, '#64748b');
+        ctx.fillStyle = helmGrad;
+        ctx.beginPath();
+        ctx.arc(0, headY - 3, 14.5, Math.PI * 0.92, Math.PI * 2.08);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-15, headY - 7, 30, 4.5);
+        // Nose guard
+        ctx.fillRect(9, headY - 5, 3, 7);
+
+        // Tall Swept Silver Helmet Wings (Iconic Thor Silhouette)
+        ctx.fillStyle = '#e2e8f0';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-7, headY - 7);
+        ctx.lineTo(-22, headY - 25);
+        ctx.lineTo(-10, headY - 18);
+        ctx.lineTo(-15, headY - 27);
+        ctx.lineTo(-2, headY - 13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing Electric Cyan Thunder Eyes
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(4.5, headY - 2.5, 5.5, 2.8);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(6, headY - 2, 2.5, 1.5);
+      } else if (arch === 'warrior') {
+        // KAI: Dark warrior hair + tall ornate golden royal Mukut crown + tilak mark
+        ctx.fillStyle = f.preset.hair;
+        ctx.beginPath();
+        ctx.arc(-2, headY - 3, 14, Math.PI * 0.85, Math.PI * 2);
+        ctx.fill();
+        // Golden Mukut (Mahabharata-inspired warrior crown)
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.moveTo(-13, headY - 7);
+        ctx.lineTo(-10, headY - 22);
+        ctx.lineTo(-4, headY - 15);
+        ctx.lineTo(0, headY - 28);
+        ctx.lineTo(5, headY - 15);
+        ctx.lineTo(11, headY - 22);
+        ctx.lineTo(13, headY - 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        // Crimson gem & tilak
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(10, headY - 6, 2.5, 5);
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(5, headY - 2, 4.5, 2.6);
+      } else {
+        // SORA: Full dark ninja hood + face mask + silver headband plate + glowing emerald eyes
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(0, headY, 15, 0, Math.PI * 2);
+        ctx.fill();
+        // Eye slit skin band
+        ctx.fillStyle = f.preset.skin;
+        ctx.fillRect(1, headY - 5, 13, 6);
+        // Metallic shinobi forehead plate
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(-14, headY - 9, 28, 4.5);
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(4, headY - 8, 6, 2.5);
+        // Glowing emerald eyes
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(6, headY - 3, 5, 2.4);
+      }
 
       // Front Arm (Punch / Guard / Special)
-      ctx.lineWidth = 10.5;
-      ctx.strokeStyle = f.preset.skin;
+      ctx.lineWidth = arch === 'warrior' || arch === 'thunder' ? 12 : 10;
+      ctx.strokeStyle = arch === 'shinobi' ? '#0f172a' : arch === 'thunder' ? '#334155' : f.preset.skin;
       ctx.beginPath();
       ctx.moveTo(8, shoulderY + 6);
       if (f.action === 'punch') {
         ctx.lineTo(52, shoulderY + 4);
       } else if (f.action === 'special' || f.action === 'super') {
-        ctx.lineTo(36, shoulderY + 10);
+        ctx.lineTo(arch === 'thunder' ? 28 : 36, arch === 'thunder' ? shoulderY - 18 : shoulderY + 10);
       } else if (f.action === 'block') {
         ctx.lineTo(18, shoulderY - 6);
       } else if (f.action === 'victory') {
@@ -1910,16 +2584,15 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       }
       ctx.stroke();
 
-      // Fighting Gloves
-      ctx.fillStyle = f.preset.secondary;
+      // Fighting Gloves / Golden Bracers / Mjölnir Hammer
       let fistX = 24;
       let fistY = shoulderY + 16;
       if (f.action === 'punch') {
         fistX = 54;
         fistY = shoulderY + 4;
       } else if (f.action === 'special' || f.action === 'super') {
-        fistX = 38;
-        fistY = shoulderY + 10;
+        fistX = arch === 'thunder' ? 30 : 38;
+        fistY = arch === 'thunder' ? shoulderY - 20 : shoulderY + 10;
       } else if (f.action === 'block') {
         fistX = 18;
         fistY = shoulderY - 6;
@@ -1927,9 +2600,273 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         fistX = 14;
         fistY = shoulderY - 36;
       }
+      ctx.fillStyle = arch === 'warrior' ? '#f59e0b' : arch === 'thunder' ? '#94a3b8' : f.preset.secondary;
       ctx.beginPath();
-      ctx.arc(fistX, fistY, 7, 0, Math.PI * 2);
+      ctx.arc(fistX, fistY, arch === 'warrior' || arch === 'thunder' ? 8 : 7, 0, Math.PI * 2);
       ctx.fill();
+
+      // THOR'S FORGED MJÖLNIR WAR HAMMER + SKY-TO-HAMMER THUNDERBOLT STRIKE
+      if (arch === 'thunder') {
+        ctx.save();
+        ctx.translate(fistX, fistY);
+        const hammerAngle =
+          f.action === 'punch'
+            ? 0.28
+            : f.action === 'special' || f.action === 'super' || f.action === 'victory'
+            ? -1.35
+            : f.action === 'block'
+            ? -0.6
+            : -0.42 + Math.sin(f.animTick * 0.12) * 0.08;
+        ctx.rotate(hammerAngle);
+
+        // Leather-wrapped handle & pommel strap
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(-6, 0);
+        ctx.lineTo(20, 0);
+        ctx.stroke();
+
+        // Chamfered Uru Steel Hammer Head
+        const headGrad = ctx.createLinearGradient(14, -12, 30, 12);
+        headGrad.addColorStop(0, '#e2e8f0');
+        headGrad.addColorStop(0.5, '#94a3b8');
+        headGrad.addColorStop(1, '#475569');
+        ctx.fillStyle = headGrad;
+        ctx.strokeStyle = '#e0f2fe';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(14, -12, 16, 24, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing Cyan Nordic Rune Core on Mjölnir
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(20, -7, 4, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(21, -4, 2, 8);
+        ctx.restore();
+
+        // Dramatic Sky-to-Hammer Thunderbolt Strike on Special / Super / Victory!
+        if (
+          f.action === 'special' ||
+          f.action === 'super' ||
+          f.action === 'victory'
+        ) {
+          ctx.save();
+          const boltX = fistX + 6;
+          const boltTargetY = fistY - 18;
+          const jag1 = Math.sin(f.animTick * 2.3) * 14;
+          const jag2 = Math.cos(f.animTick * 2.9) * 12;
+          // Outer cyan lightning aura
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+          ctx.lineWidth = f.action === 'super' ? 8 : 5;
+          ctx.beginPath();
+          ctx.moveTo(boltX - 8, -320);
+          ctx.lineTo(boltX + jag1, -225);
+          ctx.lineTo(boltX - jag2, -165);
+          ctx.lineTo(boltX + jag1 * 0.6, boltTargetY);
+          ctx.stroke();
+          // White-hot core bolt
+          ctx.strokeStyle = '#f0f9ff';
+          ctx.lineWidth = f.action === 'super' ? 3.2 : 2;
+          ctx.stroke();
+          // Impact storm flash around Mjölnir
+          ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
+          ctx.beginPath();
+          ctx.arc(boltX, boltTargetY, f.action === 'super' ? 28 : 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // KAI'S FORGED ROYAL MAHABHARATA SWORD (KHANDA / TALWAR)
+      if (arch === 'warrior') {
+        ctx.save();
+        ctx.translate(fistX, fistY);
+        const swordAngle =
+          f.action === 'punch'
+            ? 0.22
+            : f.action === 'block'
+            ? -1.42
+            : f.action === 'special' || f.action === 'super' || f.action === 'victory'
+            ? -1.16
+            : -0.58 + Math.sin(f.animTick * 0.12) * 0.06;
+        ctx.rotate(swordAngle);
+
+        // Crimson-wrapped hilt & golden pommel orb
+        ctx.strokeStyle = '#991b1b';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(-11, 0);
+        ctx.lineTo(5, 0);
+        ctx.stroke();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(-12, 0, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Ornate curved golden crossguard
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(4, -10);
+        ctx.quadraticCurveTo(9, 0, 4, 10);
+        ctx.stroke();
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Broad Forged Royal Steel Khanda Sword Blade
+        const bladeGrad = ctx.createLinearGradient(8, -6, 54, 6);
+        bladeGrad.addColorStop(0, '#e2e8f0');
+        bladeGrad.addColorStop(0.55, '#ffffff');
+        bladeGrad.addColorStop(1, '#94a3b8');
+        ctx.fillStyle = bladeGrad;
+        ctx.strokeStyle = '#f8fafc';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(8, -4.5);
+        ctx.lineTo(44, -6);
+        ctx.lineTo(55, 0);
+        ctx.lineTo(44, 6);
+        ctx.lineTo(8, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Golden Surya Spine Inlay down center of blade
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(45, 0);
+        ctx.stroke();
+
+        // Radiant Golden Surya Glow on Special / Super / Victory
+        if (f.action === 'special' || f.action === 'super' || f.action === 'victory') {
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)';
+          ctx.lineWidth = f.action === 'super' ? 6 : 3.5;
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(57, 0);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // SORA'S DRAWN RAZOR-SHARP SHINOBI KATANA
+      if (arch === 'shinobi') {
+        ctx.save();
+        ctx.translate(fistX, fistY);
+        const katanaAngle =
+          f.action === 'punch'
+            ? 0.14
+            : f.action === 'block'
+            ? -1.48
+            : f.action === 'special' || f.action === 'super' || f.action === 'victory'
+            ? -1.12
+            : -0.4 + Math.sin(f.animTick * 0.16) * 0.06;
+        ctx.rotate(katanaAngle);
+
+        // Diamond-wrapped dark & emerald katana hilt (Tsuka)
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.moveTo(-14, 0);
+        ctx.lineTo(5, 0);
+        ctx.stroke();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2;
+        for (let wx = -11; wx <= 2; wx += 4) {
+          ctx.beginPath();
+          ctx.moveTo(wx, -2.2);
+          ctx.lineTo(wx + 2, 2.2);
+          ctx.stroke();
+        }
+
+        // Sleek Obsidian & Gold Circular Guard (Tsuba)
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(6, 0, 2.4, 7.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Long Sleek Curved Shinobi Katana Blade
+        const katGrad = ctx.createLinearGradient(8, -4, 58, 2);
+        katGrad.addColorStop(0, '#cbd5e1');
+        katGrad.addColorStop(0.5, '#f8fafc');
+        katGrad.addColorStop(1, '#ffffff');
+        ctx.fillStyle = katGrad;
+        ctx.beginPath();
+        ctx.moveTo(8, -2.4);
+        ctx.quadraticCurveTo(34, -3.5, 58, -5.2); // Razor curved kissaki tip
+        ctx.lineTo(53, 1.2);
+        ctx.quadraticCurveTo(32, 1.6, 8, 2.4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Glowing Emerald Chakra Cutting Edge
+        ctx.strokeStyle =
+          f.action === 'special' || f.action === 'super' || f.action === 'punch'
+            ? '#34d399'
+            : 'rgba(52, 211, 153, 0.75)';
+        ctx.lineWidth = f.action === 'super' ? 3 : 1.6;
+        ctx.beginPath();
+        ctx.moveTo(9, -2.5);
+        ctx.quadraticCurveTo(34, -3.8, 58, -5.2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Distinct punch / weapon slash flair per fighter
+      if (f.action === 'punch' && f.actionTimer >= 3 && f.actionTimer <= 11) {
+        ctx.save();
+        ctx.strokeStyle = f.preset.accent;
+        ctx.lineWidth = 3;
+        if (arch === 'thunder') {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+          ctx.beginPath();
+          ctx.arc(fistX + 20, fistY, 18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(fistX + 8, fistY - 14);
+          ctx.lineTo(fistX + 24, fistY - 4);
+          ctx.lineTo(fistX + 18, fistY + 4);
+          ctx.lineTo(fistX + 34, fistY + 12);
+          ctx.stroke();
+        } else if (arch === 'shinobi') {
+          // Razor-sharp Emerald Moonlight Katana Slash Crescent
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(fistX + 14, fistY + 2, 46, -0.78, 0.58);
+          ctx.stroke();
+          ctx.strokeStyle = '#ecfdf5';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(fistX + 16, fistY + 2, 48, -0.7, 0.5);
+          ctx.stroke();
+        } else if (arch === 'warrior') {
+          // Blazing Golden Royal Sword Slash Wave
+          ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+          ctx.lineWidth = 6.5;
+          ctx.beginPath();
+          ctx.arc(fistX + 12, fistY + 2, 44, -0.85, 0.65);
+          ctx.stroke();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(fistX + 14, fistY + 2, 46, -0.75, 0.55);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // Guard shield shimmer
       if (f.action === 'block') {
@@ -1944,17 +2881,800 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       ctx.restore();
     };
 
-    const renderArena = (ctx: CanvasRenderingContext2D) => {
-      ctx.save();
+    const drawChineseNewYearArena = (ctx: CanvasRenderingContext2D) => {
+      // Deep crimson-indigo festive night sky
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+      skyGrad.addColorStop(0, '#120714');
+      skyGrad.addColorStop(0.5, '#3b0b18');
+      skyGrad.addColorStop(1, '#7c1816');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
-      // Screen shake
-      if (shakeRef.current > 0) {
-        const sx = (Math.random() - 0.5) * shakeRef.current;
-        const sy = (Math.random() - 0.5) * shakeRef.current;
-        ctx.translate(sx, sy);
+      // Glowing Lunar Full Moon
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+      ctx.beginPath();
+      ctx.arc(STAGE_W * 0.5, 96, 74, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.92)';
+      ctx.beginPath();
+      ctx.arc(STAGE_W * 0.5, 96, 30, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Animated Festive New Year Fireworks (4 timed bursts)
+      const fireworks = [
+        { cx: 145, cy: 76, phase: 0, color: '#fde047' },
+        { cx: 615, cy: 68, phase: 45, color: '#fb7185' },
+        { cx: 265, cy: 56, phase: 85, color: '#fb923c' },
+        { cx: 505, cy: 84, phase: 120, color: '#34d399' },
+      ];
+      fireworks.forEach((fw) => {
+        const cycle = (frameCount + fw.phase) % 150;
+        if (cycle < 56) {
+          const progress = cycle / 56;
+          const radius = 8 + progress * 44;
+          const alpha = Math.max(0, 1 - progress * 1.1);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = fw.color;
+          ctx.lineWidth = 2;
+          for (let ray = 0; ray < 12; ray++) {
+            const ang = (Math.PI * 2 * ray) / 12;
+            const rInner = Math.max(2, radius - 14);
+            ctx.beginPath();
+            ctx.moveTo(fw.cx + Math.cos(ang) * rInner, fw.cy + Math.sin(ang) * rInner);
+            ctx.lineTo(fw.cx + Math.cos(ang) * radius, fw.cy + Math.sin(ang) * radius);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      });
+
+      // Animated Flying Chinese Dragons Soaring Behind the Courtyard & Pagoda
+      const drawFlyingChineseDragon = (cfg: {
+        baseY: number;
+        speed: number;
+        dir: 1 | -1;
+        scale: number;
+        offset: number;
+        bodyColor: string;
+        bellyColor: string;
+        ridgeColor: string;
+        glowColor: string;
+        alpha: number;
+        hasPearl: boolean;
+      }) => {
+        ctx.save();
+        ctx.globalAlpha = cfg.alpha;
+        const span = STAGE_W + 420;
+        const rawProgress = (frameCount * cfg.speed + cfg.offset) % span;
+        const headX = cfg.dir === 1 ? rawProgress - 160 : STAGE_W + 160 - rawProgress;
+        const headY = cfg.baseY + Math.sin(frameCount * 0.035 + cfg.offset) * 16 * cfg.scale;
+
+        // Glowing Flaming Pearl of Wisdom floating ahead of the dragon
+        if (cfg.hasPearl) {
+          const px = headX + cfg.dir * 38 * cfg.scale;
+          const py = headY - 4 * cfg.scale + Math.sin(frameCount * 0.08) * 5;
+          const pGlow = ctx.createRadialGradient(px, py, 2, px, py, 16 * cfg.scale);
+          pGlow.addColorStop(0, '#ffffff');
+          pGlow.addColorStop(0.45, '#fde047');
+          pGlow.addColorStop(1, 'rgba(251, 146, 60, 0)');
+          ctx.fillStyle = pGlow;
+          ctx.beginPath();
+          ctx.arc(px, py, 16 * cfg.scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Compute serpentine undulating spine points from tail to head
+        const segments = 22;
+        const pts: Array<{ x: number; y: number; r: number }> = [];
+        for (let s = 0; s < segments; s++) {
+          const t = s / (segments - 1);
+          const sx = headX - cfg.dir * s * 9.5 * cfg.scale;
+          const sy =
+            headY +
+            Math.sin(frameCount * 0.075 - s * 0.44 + cfg.offset * 0.1) *
+              (13 + t * 8) *
+              cfg.scale;
+          const r = (1 - t * 0.72) * 8.2 * cfg.scale;
+          pts.push({ x: sx, y: sy, r });
+        }
+
+        // Luminous sky trail aura behind dragon coils
+        ctx.strokeStyle = cfg.glowColor;
+        ctx.lineWidth = 17 * cfg.scale;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.stroke();
+
+        // Draw segmented scaly serpentine body (tail -> neck)
+        for (let s = segments - 1; s >= 1; s--) {
+          const pt = pts[s];
+          // Golden dorsal fin ridge spine
+          if (s % 2 === 0 && s < segments - 2) {
+            ctx.fillStyle = cfg.ridgeColor;
+            ctx.beginPath();
+            ctx.moveTo(pt.x - cfg.dir * 3 * cfg.scale, pt.y - pt.r * 0.6);
+            ctx.lineTo(pt.x - cfg.dir * 8 * cfg.scale, pt.y - pt.r * 1.9);
+            ctx.lineTo(pt.x + cfg.dir * 3 * cfg.scale, pt.y - pt.r * 0.7);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          // Small clawed dragon legs at segments 5 and 13
+          if (s === 5 || s === 13) {
+            ctx.strokeStyle = cfg.ridgeColor;
+            ctx.lineWidth = 2.2 * cfg.scale;
+            const legSwing = Math.sin(frameCount * 0.12 + s) * 4 * cfg.scale;
+            ctx.beginPath();
+            ctx.moveTo(pt.x, pt.y + pt.r * 0.4);
+            ctx.lineTo(pt.x - cfg.dir * 6 * cfg.scale + legSwing, pt.y + pt.r * 1.9);
+            ctx.lineTo(pt.x + cfg.dir * 2 * cfg.scale + legSwing, pt.y + pt.r * 2.2);
+            ctx.stroke();
+          }
+
+          // Outer crimson/jade scale segment
+          ctx.fillStyle = cfg.bodyColor;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Bright golden belly scale stripe
+          ctx.fillStyle = cfg.bellyColor;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y + pt.r * 0.25, pt.r * 0.55, 0, Math.PI);
+          ctx.fill();
+        }
+
+        // Flowing Fiery Tail Plume
+        const tail = pts[segments - 1];
+        ctx.strokeStyle = cfg.ridgeColor;
+        ctx.lineWidth = 2.5 * cfg.scale;
+        ctx.beginPath();
+        ctx.moveTo(tail.x, tail.y);
+        ctx.quadraticCurveTo(
+          tail.x - cfg.dir * 16 * cfg.scale,
+          tail.y - 8 * cfg.scale,
+          tail.x - cfg.dir * 28 * cfg.scale,
+          tail.y + Math.sin(frameCount * 0.14) * 7 * cfg.scale
+        );
+        ctx.stroke();
+
+        // Sculpted Chinese Dragon Head (facing cfg.dir)
+        ctx.save();
+        ctx.translate(headX, headY);
+        ctx.scale(cfg.dir * cfg.scale, cfg.scale);
+
+        // Fiery golden mane behind head
+        ctx.fillStyle = cfg.ridgeColor;
+        ctx.beginPath();
+        ctx.moveTo(-4, -9);
+        ctx.lineTo(-18, -14);
+        ctx.lineTo(-10, -3);
+        ctx.lineTo(-20, 4);
+        ctx.lineTo(-8, 9);
+        ctx.closePath();
+        ctx.fill();
+
+        // Branching golden antlers / horns
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-4, -7);
+        ctx.lineTo(-16, -20);
+        ctx.moveTo(-11, -14);
+        ctx.lineTo(-8, -22);
+        ctx.stroke();
+
+        // Snout & Roaring Jaw
+        ctx.fillStyle = cfg.bodyColor;
+        ctx.beginPath();
+        ctx.ellipse(2, -1, 12, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = cfg.bellyColor;
+        ctx.beginPath();
+        ctx.moveTo(6, 2);
+        ctx.lineTo(16, 4);
+        ctx.lineTo(13, 8);
+        ctx.lineTo(3, 6);
+        ctx.closePath();
+        ctx.fill();
+
+        // Glowing Dragon Eye
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(5, -3.5, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Flowing Animated Golden Whiskers
+        const whiskWave = Math.sin(frameCount * 0.14) * 5;
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.quadraticCurveTo(22, -6 + whiskWave, 28, -2 - whiskWave);
+        ctx.moveTo(11, 2);
+        ctx.quadraticCurveTo(20, 8 - whiskWave, 26, 5 + whiskWave);
+        ctx.stroke();
+
+        ctx.restore();
+        ctx.restore();
+      };
+
+      // Distant Jade-Gold Spirit Dragon gliding high in the night sky
+      drawFlyingChineseDragon({
+        baseY: 54,
+        speed: 0.72,
+        dir: -1,
+        scale: 0.66,
+        offset: 480,
+        bodyColor: '#047857',
+        bellyColor: '#6ee7b7',
+        ridgeColor: '#fde047',
+        glowColor: 'rgba(52, 211, 153, 0.22)',
+        alpha: 0.82,
+        hasPearl: false,
+      });
+
+      // Imperial Crimson & Gold New Year Dragon chasing the Flaming Pearl across the sky
+      drawFlyingChineseDragon({
+        baseY: 102,
+        speed: 1.05,
+        dir: 1,
+        scale: 1.0,
+        offset: 110,
+        bodyColor: '#dc2626',
+        bellyColor: '#fbbf24',
+        ridgeColor: '#fef08a',
+        glowColor: 'rgba(251, 191, 36, 0.26)',
+        alpha: 0.94,
+        hasPearl: true,
+      });
+
+      // Distant Imperial Pagoda Silhouette (multi-tiered upturned eaves)
+      ctx.fillStyle = '#250910';
+      ctx.fillRect(0, 232, STAGE_W, GROUND_Y - 232);
+      // Pagoda tiers
+      const drawPagodaTier = (cx: number, topY: number, w: number, h: number) => {
+        ctx.fillStyle = '#1f070c';
+        ctx.beginPath();
+        ctx.moveTo(cx - w / 2 - 14, topY + 12);
+        ctx.quadraticCurveTo(cx - w / 2, topY + 4, cx, topY - 12);
+        ctx.quadraticCurveTo(cx + w / 2, topY + 4, cx + w / 2 + 14, topY + 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#330c14';
+        ctx.fillRect(cx - w / 2 + 8, topY + 12, w - 16, h);
+        // Warm glowing windows
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
+        const winCount = 3;
+        for (let i = 0; i < winCount; i++) {
+          const wx = cx - w / 3 + (i * (w * 2 / 3)) / (winCount - 1) - 4;
+          ctx.fillRect(wx, topY + 17, 8, Math.max(8, h - 10));
+        }
+      };
+      drawPagodaTier(STAGE_W * 0.5, 134, 86, 26);
+      drawPagodaTier(STAGE_W * 0.5, 170, 128, 30);
+      drawPagodaTier(STAGE_W * 0.5, 210, 178, 38);
+      // Golden Spire
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(STAGE_W * 0.5, 122);
+      ctx.lineTo(STAGE_W * 0.5, 102);
+      ctx.stroke();
+
+      // Vermilion Temple Pillars with Gold Trim on Left & Right
+      const pillars = [38, STAGE_W - 64];
+      pillars.forEach((px) => {
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(px, 64, 26, GROUND_Y - 64);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(px - 3, 76, 32, 6);
+        ctx.fillRect(px - 3, 275, 32, 8);
+        // Festive vertical red-gold banner
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(px + 5, 100, 16, 118);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(px + 5, 100, 16, 118);
+        // Decorative gold glyphs
+        ctx.fillStyle = '#fde047';
+        for (let g = 0; g < 4; g++) {
+          ctx.fillRect(px + 9, 114 + g * 24, 8, 8);
+        }
+      });
+
+      // Overhead Garland Wire & Swaying Glowing Red New Year Lanterns
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(40, 82);
+      ctx.quadraticCurveTo(STAGE_W * 0.5, 124, STAGE_W - 40, 82);
+      ctx.stroke();
+
+      const lanternXs = [105, 195, 285, 380, 475, 565, 655];
+      lanternXs.forEach((lx, i) => {
+        const t = (lx - 40) / (STAGE_W - 80);
+        const wireY = 82 + 4 * t * (1 - t) * 21;
+        const sway = Math.sin(frameCount * 0.035 + i * 0.9) * 3.5;
+        const cx = lx + sway;
+        const cy = wireY + 26;
+
+        // Glow halo
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.25)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Hanging cord
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(lx, wireY);
+        ctx.lineTo(cx, cy - 12);
+        ctx.stroke();
+
+        // Lantern body
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 11, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Gold caps & tassel
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(cx - 5, cy - 14, 10, 3);
+        ctx.fillRect(cx - 5, cy + 12, 10, 3);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + 15);
+        ctx.lineTo(cx + sway * 0.4, cy + 27);
+        ctx.stroke();
+      });
+
+      // Imperial Red-Gold Stone Courtyard Floor
+      const floorGrad = ctx.createLinearGradient(0, GROUND_Y - 12, 0, STAGE_H);
+      floorGrad.addColorStop(0, '#451216');
+      floorGrad.addColorStop(1, '#1a0709');
+      ctx.fillStyle = floorGrad;
+      ctx.fillRect(0, GROUND_Y - 10, STAGE_W, STAGE_H - GROUND_Y + 10);
+
+      // Golden Courtyard Tile Lines
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.25)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y - 10);
+      ctx.lineTo(STAGE_W, GROUND_Y - 10);
+      ctx.moveTo(0, GROUND_Y + 18);
+      ctx.lineTo(STAGE_W, GROUND_Y + 18);
+      for (let gx = 40; gx < STAGE_W; gx += 75) {
+        ctx.moveTo(gx, GROUND_Y - 10);
+        ctx.lineTo(gx + (gx - STAGE_W / 2) * 0.34, STAGE_H);
+      }
+      ctx.stroke();
+    };
+
+    const drawMahabharataArena = (ctx: CanvasRenderingContext2D) => {
+      // Epic Kurukshetra Fiery Saffron-Crimson Dusk Sky
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+      skyGrad.addColorStop(0, '#1c0909');
+      skyGrad.addColorStop(0.38, '#6b1d14');
+      skyGrad.addColorStop(0.74, '#c2410c');
+      skyGrad.addColorStop(1, '#f59e0b');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+
+      // Blazing Kurukshetra Sun Disc + Radiance Rays
+      const sunX = STAGE_W * 0.5;
+      const sunY = 148;
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 18, sunX, sunY, 145);
+      sunGlow.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
+      sunGlow.addColorStop(0.35, 'rgba(251, 191, 36, 0.45)');
+      sunGlow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 145, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, 44, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Swirling Battle Dust Clouds
+      ctx.fillStyle = 'rgba(124, 45, 18, 0.35)';
+      for (let c = 0; c < 4; c++) {
+        const cx = ((c * 230 + frameCount * 0.25) % (STAGE_W + 180)) - 90;
+        ctx.beginPath();
+        ctx.ellipse(cx, 110 + (c % 2) * 28, 95, 18, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Twilight Dojo / Street Horizon Sky Gradient
+      // Distant Hills & Kurukshetra Ridge Silhouette
+      ctx.fillStyle = '#2d0f0b';
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y - 10);
+      ctx.lineTo(0, 245);
+      ctx.quadraticCurveTo(150, 212, 300, 242);
+      ctx.quadraticCurveTo(470, 218, 620, 236);
+      ctx.lineTo(STAGE_W, 224);
+      ctx.lineTo(STAGE_W, GROUND_Y - 10);
+      ctx.closePath();
+      ctx.fill();
+
+      // Arcing Flaming War Arrows Flying Across the Kurukshetra Dusk Sky
+      const arrowVolleys = [
+        { startX: 60, endX: 430, peakY: 72, phase: 0, speed: 0.011 },
+        { startX: 700, endX: 310, peakY: 64, phase: 0.35, speed: 0.012 },
+        { startX: 140, endX: 560, peakY: 88, phase: 0.62, speed: 0.01 },
+        { startX: 640, endX: 210, peakY: 82, phase: 0.84, speed: 0.0115 },
+      ];
+      arrowVolleys.forEach((av) => {
+        const t = (frameCount * av.speed + av.phase) % 1;
+        const baseY = 238;
+        const cx = (av.startX + av.endX) / 2;
+        const x = (1 - t) * (1 - t) * av.startX + 2 * (1 - t) * t * cx + t * t * av.endX;
+        const y = (1 - t) * (1 - t) * baseY + 2 * (1 - t) * t * av.peakY + t * t * baseY;
+        const tPrev = Math.max(0, t - 0.035);
+        const px =
+          (1 - tPrev) * (1 - tPrev) * av.startX +
+          2 * (1 - tPrev) * tPrev * cx +
+          tPrev * tPrev * av.endX;
+        const py =
+          (1 - tPrev) * (1 - tPrev) * baseY +
+          2 * (1 - tPrev) * tPrev * av.peakY +
+          tPrev * tPrev * baseY;
+        const fade = Math.sin(t * Math.PI);
+        ctx.save();
+        ctx.globalAlpha = fade * 0.85;
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        // Glowing fiery arrowhead
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // Distant Marching Spear Silhouettes Along the Kurukshetra Ridge
+      ctx.save();
+      ctx.fillStyle = '#1f0907';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.4;
+      for (let m = 0; m < 18; m++) {
+        const mx = 54 + m * 38 + Math.sin(frameCount * 0.04 + m * 1.7) * 2.5;
+        const my = 242 + (m % 3) * 4;
+        const bob = Math.abs(Math.sin(frameCount * 0.08 + m)) * 2;
+        ctx.beginPath();
+        ctx.arc(mx, my - 11 - bob, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(mx - 2.5, my - 8 - bob, 5, 10);
+        // Raised ancient spear / bow silhouette
+        const tilt = m < 9 ? 7 : -7;
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 4 - bob);
+        ctx.lineTo(mx + tilt, my - 26 - bob);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Ancient Vedic War Chariots (Ratha) Silhouettes with Spoked Wheels
+      const drawChariot = (cx: number, baseY: number, dir: 1 | -1) => {
+        ctx.save();
+        ctx.translate(cx, baseY);
+        ctx.scale(dir, 1);
+        ctx.fillStyle = '#1c0806';
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.4;
+        // Chariot body & curved canopy
+        ctx.beginPath();
+        ctx.moveTo(-26, -12);
+        ctx.lineTo(22, -12);
+        ctx.lineTo(14, -36);
+        ctx.lineTo(-22, -32);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Ornate domed roof
+        ctx.beginPath();
+        ctx.arc(-4, -36, 18, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Iconic 8-Spoked Mahabharata Chariot Wheel
+        ctx.fillStyle = '#290d09';
+        ctx.beginPath();
+        ctx.arc(-4, -12, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        for (let sp = 0; sp < 8; sp++) {
+          const a = (Math.PI * 2 * sp) / 8 + frameCount * 0.008;
+          ctx.beginPath();
+          ctx.moveTo(-4, -12);
+          ctx.lineTo(-4 + Math.cos(a) * 15, -12 + Math.sin(a) * 15);
+          ctx.stroke();
+        }
+        // Chariot horse silhouette ahead
+        ctx.fillStyle = '#1c0806';
+        ctx.beginPath();
+        ctx.ellipse(42, -22, 16, 8, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(30, -18, 4, 18);
+        ctx.fillRect(50, -18, 4, 18);
+        ctx.beginPath();
+        ctx.moveTo(52, -24);
+        ctx.lineTo(62, -40);
+        ctx.lineTo(68, -34);
+        ctx.lineTo(58, -18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+
+      drawChariot(155, 294, 1);
+      drawChariot(STAGE_W - 165, 294, -1);
+
+      // Animated Dueling Mahabharata Soldiers Clashing in the Background Battlefield
+      const drawDuelingSoldierPair = (
+        centerX: number,
+        groundY: number,
+        scale: number,
+        phase: number,
+        weaponMode: 'sword' | 'spear' | 'mace'
+      ) => {
+        ctx.save();
+        ctx.translate(centerX, groundY);
+        ctx.scale(scale, scale);
+
+        const cycle = Math.sin(frameCount * 0.11 + phase);
+        const lunge = Math.max(0, cycle) * 6;
+        const counterLunge = Math.max(0, -cycle) * 6;
+
+        const drawBgWarrior = (
+          side: -1 | 1,
+          adv: number,
+          swing: number,
+          dhotiColor: string,
+          plumeColor: string
+        ) => {
+          ctx.save();
+          ctx.translate(side * (20 - adv), 0);
+          ctx.scale(-side, 1); // Face toward center clash point
+
+          // Legs in battle stance
+          ctx.strokeStyle = '#1c0806';
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-2, -16);
+          ctx.lineTo(-9, 0);
+          ctx.moveTo(3, -16);
+          ctx.lineTo(10, 0);
+          ctx.stroke();
+
+          // Warrior dhoti & armored torso
+          ctx.fillStyle = dhotiColor;
+          ctx.beginPath();
+          ctx.moveTo(-6, -18);
+          ctx.lineTo(7, -18);
+          ctx.lineTo(9, -8);
+          ctx.lineTo(-8, -8);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#290d09';
+          ctx.beginPath();
+          ctx.roundRect(-6, -32, 12, 16, 3);
+          ctx.fill();
+
+          // Crested Vedic warrior helmet (Mukut)
+          ctx.fillStyle = '#1c0806';
+          ctx.beginPath();
+          ctx.arc(0, -37, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = plumeColor;
+          ctx.beginPath();
+          ctx.moveTo(-3, -41);
+          ctx.lineTo(0, -49);
+          ctx.lineTo(3, -41);
+          ctx.closePath();
+          ctx.fill();
+
+          // Round Vedic Battle Shield
+          ctx.fillStyle = '#451a03';
+          ctx.strokeStyle = '#d97706';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.ellipse(7, -23, 5, 8, 0.15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Swinging Weapon Arm + Talwar Sword / Spear / Golden Gada Mace
+          ctx.save();
+          ctx.translate(3, -29);
+          ctx.rotate(-0.85 + swing * 1.15);
+          ctx.strokeStyle = '#1c0806';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(12, -2);
+          ctx.stroke();
+
+          if (weaponMode === 'spear') {
+            ctx.strokeStyle = '#78350f';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(-8, 0);
+            ctx.lineTo(28, -4);
+            ctx.stroke();
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(27, -7);
+            ctx.lineTo(35, -4);
+            ctx.lineTo(27, -1);
+            ctx.closePath();
+            ctx.fill();
+          } else if (weaponMode === 'mace') {
+            // Golden Mahabharata Gada Mace
+            ctx.strokeStyle = '#b45309';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(8, -1);
+            ctx.lineTo(24, -4);
+            ctx.stroke();
+            ctx.fillStyle = '#f59e0b';
+            ctx.beginPath();
+            ctx.arc(26, -4, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // Curved Talwar Blade
+            ctx.strokeStyle = '#fef3c7';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.moveTo(11, -2);
+            ctx.quadraticCurveTo(22, -7, 29, -1);
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.restore();
+        };
+
+        // Pandava (Saffron/Gold) vs Kaurava (Crimson/Bronze) Dueling Warriors
+        drawBgWarrior(-1, lunge, Math.max(0, cycle), '#ea580c', '#fbbf24');
+        drawBgWarrior(1, counterLunge, Math.max(0, -cycle), '#991b1b', '#f87171');
+
+        // Bright Metallic Clash Sparks Bursting When Weapons Collide
+        const impactStrength = 1 - Math.min(1, Math.abs(Math.abs(cycle) - 0.88) * 7.5);
+        if (impactStrength > 0.15) {
+          ctx.save();
+          ctx.globalAlpha = impactStrength;
+          const sparkY = -30;
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 1.8;
+          for (let sp = 0; sp < 6; sp++) {
+            const ang = (Math.PI * 2 * sp) / 6 + frameCount * 0.25;
+            const len = 6 + impactStrength * 8;
+            ctx.beginPath();
+            ctx.moveTo(0, sparkY);
+            ctx.lineTo(Math.cos(ang) * len, sparkY + Math.sin(ang) * len);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, sparkY, 3.2 * impactStrength, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      };
+
+      // 4 Mid-Ground Dueling Mahabharata Soldier Pairs Fighting Behind Our Heroes
+      drawDuelingSoldierPair(118, 308, 0.86, 0.4, 'sword');
+      drawDuelingSoldierPair(298, 304, 0.82, 1.9, 'mace');
+      drawDuelingSoldierPair(468, 305, 0.84, 3.3, 'spear');
+      drawDuelingSoldierPair(642, 308, 0.88, 4.7, 'sword');
+
+      // Fluttering Saffron War Banners (Dhwaja) along Battlefield
+      const flags = [
+        { x: 96, h: 122, color: '#f97316' },
+        { x: 256, h: 98, color: '#eab308' },
+        { x: 504, h: 102, color: '#f97316' },
+        { x: 664, h: 124, color: '#dc2626' },
+      ];
+      flags.forEach((fl, i) => {
+        const topY = GROUND_Y - 26 - fl.h;
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(fl.x, GROUND_Y - 12);
+        ctx.lineTo(fl.x, topY);
+        ctx.stroke();
+        // Spear tip
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(fl.x - 4, topY + 6);
+        ctx.lineTo(fl.x, topY - 6);
+        ctx.lineTo(fl.x + 4, topY + 6);
+        ctx.closePath();
+        ctx.fill();
+        // Animated waving triangular Dhwaja pennant
+        const flutter = Math.sin(frameCount * 0.1 + i * 1.4) * 7;
+        ctx.fillStyle = fl.color;
+        ctx.beginPath();
+        ctx.moveTo(fl.x + 1, topY + 6);
+        ctx.quadraticCurveTo(fl.x + 24, topY + 12 + flutter * 0.5, fl.x + 44, topY + 18 + flutter);
+        ctx.lineTo(fl.x + 1, topY + 30);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      });
+
+      // Carved Ancient Sandstone Pillars framing Left & Right edges
+      [18, STAGE_W - 46].forEach((px) => {
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(px, 118, 28, GROUND_Y - 118);
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px, 118, 28, GROUND_Y - 118);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(px - 5, 112, 38, 10);
+        ctx.fillRect(px - 5, GROUND_Y - 24, 38, 12);
+      });
+
+      // Rising Golden-Orange Battlefield Embers
+      for (let e = 0; e < 22; e++) {
+        const seed = e * 73.1;
+        const ex = ((seed * 19 + frameCount * (0.4 + (e % 3) * 0.25)) % STAGE_W);
+        const ey = GROUND_Y - ((seed * 11 + frameCount * (0.7 + (e % 4) * 0.25)) % 260);
+        const alpha = Math.max(0.15, 0.85 - (GROUND_Y - ey) / 300);
+        ctx.fillStyle = e % 2 === 0 ? `rgba(253, 224, 71, ${alpha})` : `rgba(251, 146, 60, ${alpha})`;
+        ctx.fillRect(ex, ey, 2.5, 2.5);
+      }
+
+      // Sacred Kurukshetra Ochre Battlefield Earth Floor
+      const floorGrad = ctx.createLinearGradient(0, GROUND_Y - 12, 0, STAGE_H);
+      floorGrad.addColorStop(0, '#5c2d12');
+      floorGrad.addColorStop(0.5, '#3b1908');
+      floorGrad.addColorStop(1, '#1a0a04');
+      ctx.fillStyle = floorGrad;
+      ctx.fillRect(0, GROUND_Y - 10, STAGE_W, STAGE_H - GROUND_Y + 10);
+
+      // Warm Dusty Horizon Glow & Perspective Battlefield Lines
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y - 10);
+      ctx.lineTo(STAGE_W, GROUND_Y - 10);
+      ctx.moveTo(0, GROUND_Y + 18);
+      ctx.lineTo(STAGE_W, GROUND_Y + 18);
+      for (let gx = 40; gx < STAGE_W; gx += 75) {
+        ctx.moveTo(gx, GROUND_Y - 10);
+        ctx.lineTo(gx + (gx - STAGE_W / 2) * 0.34, STAGE_H);
+      }
+      ctx.stroke();
+    };
+
+    const drawNeonDojoArena = (ctx: CanvasRenderingContext2D) => {
+      // Twilight Dojo / Cyber Skyline Gradient
       const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
       skyGrad.addColorStop(0, '#090d16');
       skyGrad.addColorStop(0.55, '#182235');
@@ -1963,11 +3683,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       ctx.fillRect(0, 0, STAGE_W, STAGE_H);
 
       // Moon / Horizon glow
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
       ctx.beginPath();
       ctx.arc(STAGE_W * 0.5, 118, 66, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(254, 243, 199, 0.85)';
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.88)';
       ctx.beginPath();
       ctx.arc(STAGE_W * 0.5, 118, 28, 0, Math.PI * 2);
       ctx.fill();
@@ -1975,7 +3695,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       // Distant Dojo Pagoda & City Skyline Silhouettes
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 210, STAGE_W, GROUND_Y - 210);
-      // Pagoda roof silhouette center
       ctx.beginPath();
       ctx.moveTo(290, 210);
       ctx.lineTo(380, 168);
@@ -1983,17 +3702,24 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       ctx.closePath();
       ctx.fill();
       ctx.fillRect(328, 196, 104, 28);
-      // Side buildings
-      ctx.fillStyle = '#111827';
-      ctx.fillRect(30, 155, 76, 171);
-      ctx.fillRect(122, 185, 64, 141);
-      ctx.fillRect(574, 178, 68, 148);
-      ctx.fillRect(658, 146, 78, 180);
 
-      // Warm Paper Lanterns
+      // Side skyscrapers with neon window strips
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(30, 140, 76, 186);
+      ctx.fillRect(122, 178, 64, 148);
+      ctx.fillRect(574, 172, 68, 154);
+      ctx.fillRect(658, 134, 78, 192);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.fillRect(42, 156, 52, 4);
+      ctx.fillRect(670, 152, 54, 4);
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.5)';
+      ctx.fillRect(134, 194, 40, 3);
+      ctx.fillRect(586, 188, 44, 3);
+
+      // Swaying Neon Paper Lanterns
       const lanterns = [110, 250, 510, 650];
       lanterns.forEach((lx, i) => {
-        const sway = Math.sin(frameCount * 0.03 + i) * 2;
+        const sway = Math.sin(frameCount * 0.03 + i) * 2.5;
         ctx.strokeStyle = '#334155';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -2001,11 +3727,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         ctx.lineTo(lx + sway, 150);
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.85)' : 'rgba(244, 63, 94, 0.85)';
         ctx.beginPath();
         ctx.ellipse(lx + sway, 158, 7, 10, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.25)';
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.22)' : 'rgba(244, 63, 94, 0.22)';
         ctx.beginPath();
         ctx.arc(lx + sway, 158, 18, 0, Math.PI * 2);
         ctx.fill();
@@ -2019,7 +3745,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       ctx.fillRect(0, GROUND_Y - 10, STAGE_W, STAGE_H - GROUND_Y + 10);
 
       // Perspective floor lines
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.2)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, GROUND_Y - 10);
@@ -2031,6 +3757,26 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         ctx.lineTo(gx + (gx - STAGE_W / 2) * 0.32, STAGE_H);
       }
       ctx.stroke();
+    };
+
+    const renderArena = (ctx: CanvasRenderingContext2D) => {
+      ctx.save();
+
+      // Screen shake
+      if (shakeRef.current > 0) {
+        const sx = (Math.random() - 0.5) * shakeRef.current;
+        const sy = (Math.random() - 0.5) * shakeRef.current;
+        ctx.translate(sx, sy);
+      }
+
+      // Render Selected Arena Stage
+      if (arenaRef.current === 'cny_festival') {
+        drawChineseNewYearArena(ctx);
+      } else if (arenaRef.current === 'mahabharata') {
+        drawMahabharataArena(ctx);
+      } else {
+        drawNeonDojoArena(ctx);
+      }
 
       // Super Move Flash Backdrop
       if (superFlashRef.current > 0) {
@@ -2042,24 +3788,123 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       drawFighter(ctx, p1Ref.current);
       drawFighter(ctx, p2Ref.current);
 
-      // Draw Projectiles (Energy Waves / Fireballs)
+      // Draw Distinct Projectiles per Character (Orb, Fireball, Surya Chakra, Wind Shuriken)
       for (const p of projectilesRef.current) {
         ctx.save();
-        const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.radius * 1.9);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.45, p.color);
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius * 1.9, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.translate(p.x, p.y);
+        const dir = Math.sign(p.vx) || 1;
 
-        // Trailing comet tail
-        ctx.fillStyle = p.glow;
-        ctx.globalAlpha = 0.45;
-        ctx.beginPath();
-        ctx.ellipse(p.x - Math.sign(p.vx) * p.radius, p.y, p.radius * 1.4, p.radius * 0.7, 0, 0, Math.PI * 2);
-        ctx.fill();
+        if (p.style === 'chakra') {
+          // Spinning Golden Spiked Surya Chakra Disc
+          ctx.rotate(frameCount * 0.35 * dir);
+          const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius * 1.9);
+          aura.addColorStop(0, '#ffffff');
+          aura.addColorStop(0.5, '#fde047');
+          aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius * 0.85, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#fef08a';
+          for (let tooth = 0; tooth < 8; tooth++) {
+            const ang = (Math.PI * 2 * tooth) / 8;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang - 0.18) * p.radius * 0.8, Math.sin(ang - 0.18) * p.radius * 0.8);
+            ctx.lineTo(Math.cos(ang) * p.radius * 1.35, Math.sin(ang) * p.radius * 1.35);
+            ctx.lineTo(Math.cos(ang + 0.18) * p.radius * 0.8, Math.sin(ang + 0.18) * p.radius * 0.8);
+            ctx.closePath();
+            ctx.fill();
+          }
+        } else if (p.style === 'shuriken') {
+          // Spinning 4-Blade Emerald Tempest Shuriken
+          ctx.rotate(frameCount * 0.45 * dir);
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.35)';
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius * 1.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#ecfdf5';
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let b = 0; b < 4; b++) {
+            const ang = (Math.PI / 2) * b;
+            ctx.lineTo(Math.cos(ang) * p.radius * 1.35, Math.sin(ang) * p.radius * 1.35);
+            ctx.lineTo(Math.cos(ang + 0.42) * p.radius * 0.38, Math.sin(ang + 0.42) * p.radius * 0.38);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (p.style === 'hammer') {
+          // THOR: Spinning Electrified Mjölnir War Hammer with Jagged Lightning Trail
+          const stormGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius * 2.2);
+          stormGrad.addColorStop(0, '#ffffff');
+          stormGrad.addColorStop(0.4, '#38bdf8');
+          stormGrad.addColorStop(0.8, 'rgba(14, 165, 233, 0.35)');
+          stormGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = stormGrad;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Trailing jagged cyan thunderbolt arcs
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = p.isSuper ? 3 : 2;
+          ctx.beginPath();
+          ctx.moveTo(-dir * p.radius * 0.4, 0);
+          ctx.lineTo(-dir * p.radius * 1.4, -p.radius * 0.55);
+          ctx.lineTo(-dir * p.radius * 1.9, p.radius * 0.25);
+          ctx.lineTo(-dir * p.radius * 2.8, -p.radius * 0.35);
+          ctx.stroke();
+
+          // Fast-spinning Forged Mjölnir Hammer
+          ctx.save();
+          ctx.rotate(frameCount * 0.48 * dir);
+          const sc = p.isSuper ? 1.35 : 1.0;
+          ctx.scale(sc, sc);
+          // Handle
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(-14, 0);
+          ctx.lineTo(6, 0);
+          ctx.stroke();
+          // Silver-Steel Hammer Head
+          ctx.fillStyle = '#e2e8f0';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.roundRect(2, -10, 13, 20, 2.5);
+          ctx.fill();
+          ctx.stroke();
+          // Glowing Rune
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(7, -5, 3, 10);
+          ctx.restore();
+        } else {
+          // Classic Electric Hadou Energy Wave Orb
+          const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius * 1.9);
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.45, p.color);
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = p.glow;
+          ctx.globalAlpha = 0.45;
+          ctx.beginPath();
+          ctx.ellipse(-dir * p.radius, 0, p.radius * 1.4, p.radius * 0.7, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
 
@@ -2290,11 +4135,25 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         syncHud();
       }
 
-      // Render Canvas
+      // Render Canvas at Crisp HiDPI / Retina Native Resolution (Eliminates Blur on Desktop, Mobile & Fullscreen)
       const canvas = canvasRef.current;
       if (canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const cssScale =
+          rect.width > 0 ? Math.max(rect.width / STAGE_W, rect.height / STAGE_H) : 1;
+        const renderScale = Math.min(4, Math.max(2, dpr * Math.max(1, cssScale)));
+        const targetW = Math.round(STAGE_W * renderScale);
+        const targetH = Math.round(STAGE_H * renderScale);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
         const ctx = canvas.getContext('2d');
         if (ctx) {
+          ctx.setTransform(targetW / STAGE_W, 0, 0, targetH / STAGE_H, 0, 0);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           renderArena(ctx);
         }
       }
@@ -2382,6 +4241,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
 
   const p1Preset = FIGHTERS[p1Choice];
   const p2Preset = FIGHTERS[p2Choice];
+  const selectedArena = ARENAS.find((a) => a.id === arenaChoice) || ARENAS[0];
+  const activeLeaderboard = leaderboardScope === 'global' ? globalLeaderboard : leaderboard;
   const isActiveCombat =
     matchState === 'FIGHTING' || matchState === 'ROUND_INTRO' || matchState === 'ROUND_OVER';
   const showRotateOverlay =
@@ -2535,8 +4396,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   onClick={openLeaderboard}
                   id="street-fighter-leaderboard-btn"
                   className="p-1.5 rounded hover:bg-zinc-800 text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
-                  title="Local Leaderboard & Match Records"
-                  aria-label="Local Leaderboard & Match Records"
+                  title="Global Leaderboard & Match Records"
+                  aria-label="Global Leaderboard & Match Records"
                 >
                   <Trophy className="w-3.5 h-3.5" />
                 </button>
@@ -2630,21 +4491,42 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           className={
             isFullscreen
               ? isPortrait
-                ? 'relative w-full aspect-[2/1] bg-black select-none overflow-hidden shrink-0 my-auto'
-                : 'relative flex-1 min-h-0 w-full bg-black select-none overflow-hidden flex items-center justify-center'
-              : 'relative w-full aspect-[2/1] bg-black select-none overflow-hidden'
+                ? 'sf-stage-screen relative w-full aspect-[16/10] sm:aspect-[2/1] bg-black select-none overflow-hidden shrink-0 my-auto'
+                : 'sf-stage-screen relative flex-1 min-h-0 w-full bg-black select-none overflow-hidden flex items-center justify-center'
+              : matchState === 'MATCH_OVER'
+              ? 'sf-stage-screen relative w-full min-h-[410px] sm:min-h-[430px] aspect-[16/10] sm:aspect-[16/9] lg:aspect-[2/1] bg-black select-none overflow-hidden'
+              : 'sf-stage-screen relative w-full min-h-[240px] sm:min-h-[320px] aspect-[16/10] sm:aspect-[16/9] lg:aspect-[2/1] bg-black select-none overflow-hidden'
           }
         >
           <canvas
             ref={canvasRef}
-            width={STAGE_W}
-            height={STAGE_H}
             className={
               isFullscreen && !isPortrait
                 ? 'max-w-full max-h-full w-auto h-full aspect-[2/1] object-contain block'
-                : 'w-full h-full block'
+                : 'w-full h-full object-contain block'
             }
           />
+
+          {/* Subtle Live Arena Caption when Inline on Title Menu (Unobstructed Stage Preview) */}
+          {!isFullscreen && matchState === 'TITLE_MENU' && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 sm:p-4 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex items-end justify-between gap-2 z-10">
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-white truncate">
+                    {selectedArena.name}
+                  </div>
+                  <div className="text-[10px] sm:text-[11px] font-mono text-zinc-300 truncate">
+                    {p1Preset.name} ({p1Preset.style}) vs {p2Preset.name} ({p2Preset.style})
+                  </div>
+                </div>
+              </div>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-amber-300 shrink-0">
+                <Sparkles className="w-3 h-3" />
+                <span>Live Stage Preview</span>
+              </span>
+            </div>
+          )}
 
           {/* Round Intro / Round Over Banner */}
           {(matchState === 'ROUND_INTRO' || matchState === 'ROUND_OVER') && hud.bannerText && (
@@ -2879,17 +4761,41 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             </div>
           )}
 
-          {/* Title / Fighter Select Overlay */}
-          {matchState === 'TITLE_MENU' && (
+          {/* Fullscreen Title / Fighter & Arena Select Overlay */}
+          {isFullscreen && matchState === 'TITLE_MENU' && (
             <div className="absolute inset-0 bg-black/85 backdrop-blur-[3px] flex flex-col items-center justify-center p-3 sm:p-6 text-center overflow-y-auto z-20">
-              <div className="max-w-xl w-full space-y-3 sm:space-y-4 my-auto">
+              <div className="max-w-2xl w-full space-y-3 sm:space-y-4 my-auto">
                 <div className="space-y-0.5">
                   <div className="text-[11px] sm:text-xs font-mono text-amber-400 tracking-wide">
-                    1v1 Street Arena · Fullscreen &amp; Touch Ready
+                    1v1 Street Arena · {selectedArena.name}
                   </div>
                   <h3 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight">
                     Street Clash 2D
                   </h3>
+                </div>
+
+                {/* Arena Map Quick Selector */}
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-left">
+                  {ARENAS.map((arena) => {
+                    const isSelected = arenaChoice === arena.id;
+                    return (
+                      <button
+                        key={arena.id}
+                        type="button"
+                        onClick={() => setArenaChoice(arena.id)}
+                        className={`min-h-[42px] p-2 rounded-lg border transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-zinc-900 border-amber-400 text-white'
+                            : 'bg-zinc-950/90 border-zinc-800 text-zinc-400 hover:border-zinc-600'
+                        }`}
+                      >
+                        <div className={`h-1 w-full rounded-full bg-gradient-to-r ${arena.swatch} mb-1.5`} />
+                        <div className="text-[11px] font-mono font-bold truncate text-white">
+                          {arena.shortName}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Mode & Difficulty Selector */}
@@ -2949,13 +4855,23 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                           key={f.id}
                           type="button"
                           onClick={() => setP1Choice(idx)}
-                          className={`min-h-[36px] py-1.5 px-1 rounded text-[11px] font-mono border transition-colors cursor-pointer ${
+                          className={`min-h-[40px] py-1.5 px-1 rounded text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
                             p1Choice === idx
                               ? 'bg-white text-black border-white font-bold'
                               : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
                           }`}
                         >
-                          {f.name}
+                          <span className="flex items-center gap-1">
+                            <span
+                              className="w-2 h-2 rounded-full border border-black/30"
+                              style={{ backgroundColor: f.primary }}
+                            />
+                            <span
+                              className="w-2 h-2 rounded-full border border-black/30"
+                              style={{ backgroundColor: f.accent }}
+                            />
+                          </span>
+                          <span>{f.name}</span>
                         </button>
                       ))}
                     </div>
@@ -2972,37 +4888,46 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                           key={f.id}
                           type="button"
                           onClick={() => setP2Choice(idx)}
-                          className={`min-h-[36px] py-1.5 px-1 rounded text-[11px] font-mono border transition-colors cursor-pointer ${
+                          className={`min-h-[40px] py-1.5 px-1 rounded text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
                             p2Choice === idx
                               ? 'bg-white text-black border-white font-bold'
                               : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
                           }`}
                         >
-                          {f.name}
+                          <span className="flex items-center gap-1">
+                            <span
+                              className="w-2 h-2 rounded-full border border-black/30"
+                              style={{ backgroundColor: f.primary }}
+                            />
+                            <span
+                              className="w-2 h-2 rounded-full border border-black/30"
+                              style={{ backgroundColor: f.accent }}
+                            />
+                          </span>
+                          <span>{f.name}</span>
                         </button>
                       ))}
                     </div>
                   </div>
                 </div>
 
-                {/* Start Fight CTA + Customize Keys + Leaderboard */}
+                {/* Start Fight CTA + Leaderboard + Customize Keys */}
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={startMatch}
-                    id="start-street-fighter-btn"
                     className="min-h-[44px] px-6 py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono inline-flex items-center gap-2 transition-colors cursor-pointer shadow-lg whitespace-nowrap"
                   >
                     <Swords className="w-4 h-4" />
-                    <span>Start Fight (Fullscreen)</span>
+                    <span>Start Fight</span>
                   </button>
                   <button
                     type="button"
                     onClick={openLeaderboard}
                     className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 font-mono text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Trophy className="w-3.5 h-3.5" />
-                    <span>Leaderboard</span>
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Global Board</span>
                   </button>
                   <button
                     type="button"
@@ -3054,7 +4979,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   }}
                   className="min-h-[44px] px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-mono cursor-pointer"
                 >
-                  Fighter Select
+                  Arena &amp; Fighters
                 </button>
                 {isFullscreen && (
                   <button
@@ -3070,13 +4995,13 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             </div>
           )}
 
-          {/* Match Over Victory Modal (with Winner Name Entry for Local Leaderboard) */}
+          {/* Match Over Modal (Every Player Can Save / Update Their Best Score on Global & Local Leaderboard) */}
           {matchState === 'MATCH_OVER' && !showLeaderboardModal && (
             <div className="absolute inset-0 bg-black/88 backdrop-blur-sm flex flex-col items-center justify-center p-4 sm:p-6 text-center z-30 overflow-y-auto">
               {(() => {
-                const canSubmitScore =
-                  hud.matchWinner === 'P1' || (mode === '2p' && hud.matchWinner === 'P2');
-                const winnerTag = hud.matchWinner === 'P2' ? 'Player 2' : 'Player 1';
+                const isP2WinIn2P = mode === '2p' && hud.matchWinner === 'P2';
+                const playerWon = hud.matchWinner === 'P1' || isP2WinIn2P;
+                const winnerTag = isP2WinIn2P ? 'Player 2' : 'Player 1';
                 return (
                   <div className="w-full max-w-md space-y-3.5 my-auto">
                     <div className="flex flex-col items-center space-y-1">
@@ -3094,62 +5019,100 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                         {hud.winnerPerfectRounds > 0 &&
                           ` · ${hud.winnerPerfectRounds} Perfect`}
                       </div>
+                      <div className="text-[11px] font-mono text-zinc-500">
+                        Stage: {selectedArena.name}
+                      </div>
                     </div>
 
-                    {canSubmitScore ? (
-                      scoreSubmitted ? (
-                        <div className="p-3 rounded-xl bg-zinc-900/90 border border-emerald-500/40 text-xs font-mono space-y-1">
-                          <div className="inline-flex items-center gap-1.5 text-emerald-400 font-semibold">
-                            <Check className="w-3.5 h-3.5" />
-                            <span>
-                              Saved to Leaderboard
-                              {savedRank ? ` · Ranked #${savedRank}` : ''}
-                            </span>
-                          </div>
-                          <div className="text-zinc-300 tabular-nums">
-                            {winnerNameInput} · {hud.winnerScore.toLocaleString()} pts
-                          </div>
-                        </div>
-                      ) : (
-                        <form
-                          onSubmit={handleSaveLeaderboardScore}
-                          className="p-3 sm:p-3.5 rounded-xl bg-zinc-900/95 border border-zinc-800 space-y-2.5 text-left"
+                    {scoreSubmitted ? (
+                      <div
+                        className={`p-3 rounded-xl bg-zinc-900/90 border text-xs font-mono space-y-2 ${
+                          globalPublishStatus === 'published'
+                            ? 'border-emerald-500/40'
+                            : 'border-amber-500/40'
+                        }`}
+                      >
+                        <div
+                          className={`inline-flex items-center gap-1.5 font-semibold ${
+                            globalPublishStatus === 'published'
+                              ? 'text-emerald-400'
+                              : 'text-amber-300'
+                          }`}
                         >
-                          <label
-                            htmlFor="sf-leaderboard-name-input"
-                            className="block text-[11px] font-mono text-zinc-300"
+                          {globalPublishStatus === 'published' ? (
+                            <Globe className="w-3.5 h-3.5" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {globalPublishStatus === 'published'
+                              ? 'Best Score Synced on Global Leaderboard!'
+                              : `Best Score Saved on This Device${savedRank ? ` · #${savedRank}` : ''}`}
+                          </span>
+                        </div>
+                        <div className="text-zinc-300 tabular-nums">
+                          {winnerNameInput} · {hud.winnerScore.toLocaleString()} pts
+                        </div>
+                        {globalPublishMsg && (
+                          <div className="text-[11px] text-zinc-400">{globalPublishMsg}</div>
+                        )}
+                        {globalPublishStatus !== 'published' && (
+                          <button
+                            type="button"
+                            onClick={(e) => void handleSaveLeaderboardScore(e)}
+                            disabled={isPublishingGlobal}
+                            className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-bold text-[11px] font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
                           >
-                            {mode === '2p'
-                              ? `${winnerTag} Victory — Enter your name for the leaderboard`
-                              : 'Victory! Enter your name to save your score'}
-                          </label>
-                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                            <input
-                              id="sf-leaderboard-name-input"
-                              type="text"
-                              value={winnerNameInput}
-                              onChange={(e) => setWinnerNameInput(e.target.value)}
-                              maxLength={18}
-                              placeholder="Enter your name"
-                              autoComplete="nickname"
-                              className="sf-dark-input flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-white placeholder-zinc-500 text-xs font-mono focus:outline-none focus:border-amber-400"
-                            />
-                            <button
-                              type="submit"
-                              className="min-h-[42px] px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              <Trophy className="w-3.5 h-3.5" />
-                              <span>Save Score</span>
-                            </button>
-                          </div>
-                        </form>
-                      )
-                    ) : (
-                      <div className="text-[11px] font-mono text-zinc-400">
-                        {hud.matchWinner === 'DRAW'
-                          ? 'Double K.O. — Win a match to submit your score to the leaderboard.'
-                          : 'Defeat the CPU to submit your score to the leaderboard.'}
+                            <LogIn className="w-3.5 h-3.5" />
+                            <span>
+                              {isPublishingGlobal
+                                ? 'Publishing...'
+                                : 'Sign in with Google to Post Globally'}
+                            </span>
+                          </button>
+                        )}
                       </div>
+                    ) : (
+                      <form
+                        onSubmit={handleSaveLeaderboardScore}
+                        className="p-3 sm:p-3.5 rounded-xl bg-zinc-900/95 border border-zinc-800 space-y-2.5 text-left"
+                      >
+                        <label
+                          htmlFor="sf-leaderboard-name-input"
+                          className="block text-[11px] font-mono text-zinc-300"
+                        >
+                          {mode === '2p'
+                            ? `${winnerTag} — Enter your name to save your Best Score`
+                            : playerWon
+                            ? 'Victory! Enter your name to post your Best Score'
+                            : 'Match Complete! Enter your name to save your Best Score'}
+                        </label>
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                          <input
+                            id="sf-leaderboard-name-input"
+                            type="text"
+                            value={winnerNameInput}
+                            onChange={(e) => setWinnerNameInput(e.target.value)}
+                            maxLength={18}
+                            placeholder="Enter your name"
+                            autoComplete="nickname"
+                            className="sf-dark-input flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-white placeholder-zinc-500 text-xs font-mono focus:outline-none focus:border-amber-400"
+                          />
+                          <button
+                            type="submit"
+                            disabled={isPublishingGlobal}
+                            className="min-h-[42px] px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                          >
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>{isPublishingGlobal ? 'Saving...' : 'Save Best Score'}</span>
+                          </button>
+                        </div>
+                        <div className="text-[10px] font-mono text-zinc-400">
+                          {authUser
+                            ? `Signed in as ${authUser.displayName || 'Player'} · Keeps your highest score for all visitors to see`
+                            : 'Saves your best score on this device and opens Google Sign-In to post globally.'}
+                        </div>
+                      </form>
                     )}
 
                     <div className="flex flex-wrap items-center justify-center gap-2">
@@ -3177,7 +5140,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                         }}
                         className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono text-xs cursor-pointer"
                       >
-                        Change Fighters
+                        Change Arena / Fighters
                       </button>
                       {isFullscreen && (
                         <button
@@ -3196,6 +5159,279 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             </div>
           )}
         </div>
+
+        {/* Organized Inline Match Setup Deck (Below Live Canvas when Inline on Title Menu — Big & Clean on Mobile/Tablet) */}
+        {!isFullscreen && matchState === 'TITLE_MENU' && (
+          <div className="p-3.5 sm:p-5 bg-zinc-950 border-t border-zinc-900 space-y-5">
+            {/* Step 1: Battle Arena Map Selector */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-mono font-semibold text-white">
+                  <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                  <span>1. Choose Battle Arena</span>
+                </div>
+
+                {/* Mode & Difficulty inline toggles */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-mono">
+                    <button
+                      type="button"
+                      onClick={() => setMode('cpu')}
+                      className={`min-h-[34px] px-3 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        mode === 'cpu' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Cpu className="w-3.5 h-3.5" />
+                      <span>1P vs CPU</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode('2p')}
+                      className={`min-h-[34px] px-3 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        mode === '2p' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>2P Versus</span>
+                    </button>
+                  </div>
+
+                  {mode === 'cpu' && (
+                    <div className="inline-flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-mono">
+                      {(['rookie', 'fighter', 'master'] as const).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setDifficulty(lvl)}
+                          className={`min-h-[34px] px-2.5 py-1 rounded-md capitalize transition-colors cursor-pointer ${
+                            difficulty === lvl
+                              ? 'bg-zinc-700 text-white font-semibold'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {ARENAS.map((arena) => {
+                  const isSelected = arenaChoice === arena.id;
+                  return (
+                    <button
+                      key={arena.id}
+                      type="button"
+                      onClick={() => setArenaChoice(arena.id)}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-zinc-900 border-amber-400 shadow-lg shadow-amber-500/10'
+                          : 'bg-black/60 border-zinc-850 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className={`h-2 w-full rounded-full bg-gradient-to-r ${arena.swatch} mb-2.5`} />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-bold text-white truncate">
+                          {arena.name}
+                        </span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                      </div>
+                      <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
+                        {arena.subtitle}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 2: Distinct Fighter Roster Selection */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-mono font-semibold text-white">
+                <Swords className="w-3.5 h-3.5 text-amber-400" />
+                <span>2. Pick Distinct Fighters</span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {/* Player 1 Roster */}
+                <div className="p-3 sm:p-3.5 rounded-xl bg-black/50 border border-zinc-850 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                    <span className="text-zinc-400">
+                      Player 1:{' '}
+                      <strong className="text-white">{p1Preset.name}</strong> · {p1Preset.style}
+                    </span>
+                    <span className="text-[10px] text-amber-400 truncate">
+                      {p1Preset.specialName}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {FIGHTERS.map((f, idx) => {
+                      const active = p1Choice === idx;
+                      const spdPct = Math.round(((f.speed - 3.2) / 2.2) * 100);
+                      const pwrPct = Math.round(((f.power - 0.75) / 0.5) * 100);
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setP1Choice(idx)}
+                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer space-y-1.5 ${
+                            active
+                              ? 'bg-zinc-900 border-white text-white'
+                              : 'bg-zinc-950 border-zinc-850 text-zinc-300 hover:border-zinc-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-mono font-bold text-white">{f.name}</span>
+                            <span className="flex items-center gap-1 shrink-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
+                                style={{ backgroundColor: f.primary }}
+                              />
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
+                                style={{ backgroundColor: f.accent }}
+                              />
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400 truncate">
+                            {f.style}
+                          </div>
+                          <div className="space-y-1 pt-0.5">
+                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
+                              <span className="w-6">SPD</span>
+                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
+                                <div
+                                  className="h-full bg-sky-400"
+                                  style={{ width: `${Math.min(100, Math.max(25, spdPct))}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
+                              <span className="w-6">PWR</span>
+                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
+                                <div
+                                  className="h-full bg-amber-400"
+                                  style={{ width: `${Math.min(100, Math.max(25, pwrPct))}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* CPU / Player 2 Roster */}
+                <div className="p-3 sm:p-3.5 rounded-xl bg-black/50 border border-zinc-850 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                    <span className="text-zinc-400">
+                      {mode === 'cpu' ? 'CPU Opponent' : 'Player 2'}:{' '}
+                      <strong className="text-white">{p2Preset.name}</strong> · {p2Preset.style}
+                    </span>
+                    <span className="text-[10px] text-amber-400 truncate">
+                      {p2Preset.specialName}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {FIGHTERS.map((f, idx) => {
+                      const active = p2Choice === idx;
+                      const spdPct = Math.round(((f.speed - 3.2) / 2.2) * 100);
+                      const pwrPct = Math.round(((f.power - 0.75) / 0.5) * 100);
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setP2Choice(idx)}
+                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer space-y-1.5 ${
+                            active
+                              ? 'bg-zinc-900 border-amber-400 text-white'
+                              : 'bg-zinc-950 border-zinc-850 text-zinc-300 hover:border-zinc-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-mono font-bold text-white">{f.name}</span>
+                            <span className="flex items-center gap-1 shrink-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
+                                style={{ backgroundColor: f.primary }}
+                              />
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
+                                style={{ backgroundColor: f.accent }}
+                              />
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400 truncate">
+                            {f.style}
+                          </div>
+                          <div className="space-y-1 pt-0.5">
+                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
+                              <span className="w-6">SPD</span>
+                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
+                                <div
+                                  className="h-full bg-sky-400"
+                                  style={{ width: `${Math.min(100, Math.max(25, spdPct))}%` }}
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
+                              <span className="w-6">PWR</span>
+                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
+                                <div
+                                  className="h-full bg-amber-400"
+                                  style={{ width: `${Math.min(100, Math.max(25, pwrPct))}%` }}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Step 3: Action Bar */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1 border-t border-zinc-900">
+              <button
+                type="button"
+                onClick={startMatch}
+                id="start-street-fighter-btn"
+                className="min-h-[48px] px-6 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-bold text-xs sm:text-sm font-mono inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg"
+              >
+                <Swords className="w-4 h-4" />
+                <span>Start Fight (Fullscreen)</span>
+              </button>
+
+              <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openLeaderboard}
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-300 font-mono text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Global Board</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openControlsCustomizer}
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-mono text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {isMobileOrTablet ? (
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  ) : (
+                    <Keyboard className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isMobileOrTablet ? 'Touch & Keys' : 'Customize Keys'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Fullscreen Portrait Handheld Controller Deck (Android, iOS & Tablet ONLY) */}
         {isMobileOrTablet && isFullscreen && isPortrait && (
@@ -3591,16 +5827,16 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           </div>
         )}
 
-        {/* Local Storage Leaderboard & Match Records Modal (Works Inline & in Fullscreen) */}
+        {/* Global & Local Leaderboard Modal (Visible to All Users, Works Inline & in Fullscreen) */}
         {showLeaderboardModal && (
-          <div className="absolute inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-            <div className="w-full max-w-2xl rounded-2xl bg-zinc-950 border border-zinc-800 shadow-2xl overflow-hidden my-auto">
+          <div className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+            <div className="sf-stage-screen w-full max-w-2xl rounded-2xl bg-zinc-950 border border-zinc-800 shadow-2xl overflow-hidden my-auto">
               {/* Modal Header */}
               <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-zinc-800">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                  <Globe className="w-4 h-4 text-amber-400 shrink-0" />
                   <h4 className="text-sm sm:text-base font-bold text-white truncate">
-                    Arcade Leaderboard &amp; Match Record
+                    Global &amp; Local Leaderboard
                   </h4>
                 </div>
                 <button
@@ -3616,10 +5852,58 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                 </button>
               </div>
 
-              {/* Aggregate Match Record Summary Strip */}
-              <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-800/80 bg-zinc-900/40 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-300 tabular-nums">
+              {/* Scope Switcher + Google Auth Strip */}
+              <div className="px-4 sm:px-5 py-2.5 border-b border-zinc-800/80 bg-zinc-900/50 flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex bg-zinc-950 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardScope('global')}
+                    className={`min-h-[34px] px-3 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      leaderboardScope === 'global'
+                        ? 'bg-white text-black font-semibold'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Global Top 20 ({globalLeaderboard.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardScope('local')}
+                    className={`min-h-[34px] px-3 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      leaderboardScope === 'local'
+                        ? 'bg-white text-black font-semibold'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>This Device ({leaderboard.length})</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleAuthToggle()}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {authUser ? (
+                    <>
+                      <LogOut className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Sign Out ({authUser.displayName?.split(' ')[0] || 'Player'})</span>
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Sign in with Google</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Personal Match Record Summary Strip */}
+              <div className="px-4 sm:px-5 py-2 border-b border-zinc-800/70 bg-zinc-950 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-300 tabular-nums">
                 <div>
-                  Record:{' '}
+                  Your Record:{' '}
                   <span className="text-emerald-400 font-semibold">{matchRecord.wins}W</span>
                   {' · '}
                   <span className="text-rose-400 font-semibold">{matchRecord.losses}L</span>
@@ -3631,12 +5915,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   )}
                 </div>
                 <div>
-                  Best Score:{' '}
+                  Personal Best:{' '}
                   <span className="text-amber-400 font-semibold">
                     {matchRecord.bestScore.toLocaleString()}
                   </span>
                   {' · '}
-                  Best Combo:{' '}
+                  Max Combo:{' '}
                   <span className="text-white font-semibold">
                     {matchRecord.bestCombo}x
                   </span>
@@ -3644,13 +5928,33 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               </div>
 
               {/* Ranked Table */}
-              <div className="p-4 sm:p-5 max-h-[56vh] overflow-y-auto">
-                {leaderboard.length === 0 ? (
+              <div className="p-4 sm:p-5 max-h-[54vh] overflow-y-auto">
+                {leaderboardScope === 'global' && globalLoading ? (
+                  <div className="py-10 text-center space-y-2">
+                    <Globe className="w-7 h-7 text-amber-400/70 mx-auto animate-pulse" />
+                    <p className="text-xs font-mono text-zinc-300">Loading global rankings...</p>
+                  </div>
+                ) : leaderboardScope === 'global' && globalError ? (
+                  <div className="py-8 text-center space-y-2">
+                    <p className="text-xs font-mono text-amber-300">{globalError}</p>
+                    <button
+                      type="button"
+                      onClick={() => setLeaderboardScope('local')}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-white cursor-pointer"
+                    >
+                      View This Device&apos;s Scores
+                    </button>
+                  </div>
+                ) : activeLeaderboard.length === 0 ? (
                   <div className="py-10 text-center space-y-2">
                     <Medal className="w-8 h-8 text-zinc-600 mx-auto" />
-                    <p className="text-xs font-mono text-zinc-300">No high scores recorded yet.</p>
+                    <p className="text-xs font-mono text-zinc-300">
+                      {leaderboardScope === 'global'
+                        ? 'No global scores posted yet.'
+                        : 'No local scores saved on this device yet.'}
+                    </p>
                     <p className="text-[11px] font-mono text-zinc-500">
-                      Win a 1v1 match and enter your name to claim the #1 spot.
+                      Win a 1v1 match and enter your name to claim the #1 spot for all players.
                     </p>
                   </div>
                 ) : (
@@ -3660,17 +5964,20 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                         <tr className="border-b border-zinc-800 text-[10px] text-zinc-400 uppercase tracking-wider">
                           <th className="py-2 pr-2 font-medium">Rank</th>
                           <th className="py-2 px-2 font-medium">Player</th>
-                          <th className="py-2 px-2 font-medium">Fighter</th>
-                          <th className="py-2 px-2 font-medium hidden sm:table-cell">Mode</th>
+                          <th className="py-2 px-2 font-medium">Fighter &amp; Arena</th>
                           <th className="py-2 px-2 font-medium text-center">Rounds</th>
                           <th className="py-2 px-2 font-medium text-right hidden sm:table-cell">Combo</th>
-                          <th className="py-2 pl-2 font-medium text-right">Score</th>
+                          <th className="py-2 pl-2 font-medium text-right">Best Score</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-900">
-                        {leaderboard.map((entry, idx) => {
+                        {activeLeaderboard.map((entry, idx) => {
                           const rank = idx + 1;
-                          const isHighlighted = savedEntryId === entry.id;
+                          const isCurrentUser =
+                            Boolean(authUser?.uid) && entry.authorId === authUser?.uid;
+                          const isHighlighted = savedEntryId === entry.id || isCurrentUser;
+                          const canDeleteGlobal =
+                            leaderboardScope === 'global' && isCurrentUser;
                           const rankColor =
                             rank === 1
                               ? 'text-amber-400 font-bold'
@@ -3689,14 +5996,21 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                               }
                             >
                               <td className={`py-2.5 pr-2 tabular-nums ${rankColor}`}>#{rank}</td>
-                              <td className="py-2.5 px-2 font-semibold text-white max-w-[130px] truncate">
-                                {entry.playerName}
+                              <td className="py-2.5 px-2 font-semibold text-white max-w-[150px] truncate">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span className="truncate">{entry.playerName}</span>
+                                  {isCurrentUser && (
+                                    <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                                      You
+                                    </span>
+                                  )}
+                                </span>
                               </td>
-                              <td className="py-2.5 px-2 text-zinc-300 whitespace-nowrap">
-                                {entry.fighter}
-                              </td>
-                              <td className="py-2.5 px-2 text-zinc-400 whitespace-nowrap hidden sm:table-cell">
-                                {entry.mode}
+                              <td className="py-2.5 px-2 whitespace-nowrap">
+                                <div className="text-zinc-200">{entry.fighter}</div>
+                                <div className="text-[10px] text-zinc-500">
+                                  {entry.arena || 'Chinese New Year'}
+                                </div>
                               </td>
                               <td className="py-2.5 px-2 text-center text-zinc-300 tabular-nums whitespace-nowrap">
                                 {entry.roundsRecord}
@@ -3705,7 +6019,20 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                                 {entry.maxCombo}x
                               </td>
                               <td className="py-2.5 pl-2 text-right font-bold text-amber-400 tabular-nums whitespace-nowrap">
-                                {entry.score.toLocaleString()}
+                                <div className="inline-flex items-center justify-end gap-2">
+                                  <span>{entry.score.toLocaleString()}</span>
+                                  {canDeleteGlobal && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteGlobalEntry(entry.id)}
+                                      className="p-1 rounded hover:bg-zinc-800 text-zinc-500 hover:text-rose-400 transition-colors cursor-pointer"
+                                      title="Delete your score"
+                                      aria-label="Delete your score"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3718,7 +6045,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
 
               {/* Modal Footer */}
               <div className="px-4 sm:px-5 py-3 border-t border-zinc-800 flex items-center justify-between gap-3">
-                {leaderboard.length > 0 || matchRecord.wins + matchRecord.losses + matchRecord.draws > 0 ? (
+                {leaderboardScope === 'local' &&
+                (leaderboard.length > 0 || matchRecord.wins + matchRecord.losses + matchRecord.draws > 0) ? (
                   <button
                     type="button"
                     onClick={handleClearLeaderboard}
@@ -3729,10 +6057,14 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     }`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>{confirmClearBoard ? 'Confirm Clear All?' : 'Clear Records'}</span>
+                    <span>{confirmClearBoard ? 'Confirm Clear Local?' : 'Clear Local'}</span>
                   </button>
                 ) : (
-                  <span className="text-[11px] font-mono text-zinc-500">Saved locally on this device</span>
+                  <span className="text-[11px] font-mono text-zinc-500">
+                    {leaderboardScope === 'global'
+                      ? 'Shared live rankings visible to all players'
+                      : 'Saved locally on this device'}
+                  </span>
                 )}
                 <button
                   type="button"
@@ -3749,8 +6081,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           </div>
         )}
 
-        {/* Inline Embedded Bottom Controls Bar (Touch Pad ONLY for Android/iOS/Tablet; Keyboard + Customizer for Computer) */}
-        {!isFullscreen && (
+        {/* Inline Embedded Bottom Controls Bar (Visible during Active Inline Match) */}
+        {!isFullscreen && matchState !== 'TITLE_MENU' && (
           <div className="p-4 bg-zinc-950 border-t border-zinc-900 flex flex-col lg:flex-row items-center justify-between gap-4">
             {isMobileOrTablet ? (
               /* Android, iOS & Tablet Inline Touch Pad */
@@ -3873,45 +6205,81 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         )}
       </div>
 
-      {/* Inline Local Leaderboard & Match Record Panel (Visible when not in fullscreen) */}
+      {/* Inline Global Leaderboard & Match Record Panel (Shows Every Player's Best Score) */}
       {!isFullscreen && (
         <div
           id="street-fighter-leaderboard-card"
-          className="rounded-xl bg-zinc-950 border border-zinc-900 p-4 sm:p-5 space-y-3"
+          className="rounded-2xl bg-zinc-950 border border-zinc-850 p-4 sm:p-5 space-y-3.5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
-              <h4 className="text-xs sm:text-sm font-semibold text-white font-mono">
-                Local Leaderboard &amp; Match Record
-              </h4>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Globe className="w-4 h-4 text-amber-400 shrink-0" />
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-white font-mono">
+                  {leaderboardScope === 'global'
+                    ? `All Players Leaderboard · Best Score (${globalLeaderboard.length})`
+                    : `This Device · Best Score (${leaderboard.length})`}
+                </h4>
+                <div className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                  Your Record: {matchRecord.wins}W · {matchRecord.losses}L
+                  {matchRecord.draws > 0 ? ` · ${matchRecord.draws}D` : ''} · Personal Best{' '}
+                  <strong className="text-amber-400">{matchRecord.bestScore.toLocaleString()}</strong>
+                </div>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-zinc-400 tabular-nums">
-              <span>
-                {matchRecord.wins}W · {matchRecord.losses}L
-                {matchRecord.draws > 0 ? ` · ${matchRecord.draws}D` : ''} · Best{' '}
-                <strong className="text-white">{matchRecord.bestScore.toLocaleString()}</strong>
-              </span>
-              {leaderboard.length > 0 && (
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-mono">
                 <button
                   type="button"
-                  onClick={openLeaderboard}
-                  className="text-amber-400 hover:text-amber-300 font-semibold transition-colors cursor-pointer"
+                  onClick={() => setLeaderboardScope('global')}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    leaderboardScope === 'global'
+                      ? 'bg-white text-black font-semibold'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
                 >
-                  Full Board ({leaderboard.length})
+                  Global ({globalLeaderboard.length})
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setLeaderboardScope('local')}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    leaderboardScope === 'local'
+                      ? 'bg-white text-black font-semibold'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Device ({leaderboard.length})
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={openLeaderboard}
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-400 hover:text-amber-300 text-[11px] font-mono font-semibold transition-colors cursor-pointer"
+              >
+                Full Board
+              </button>
             </div>
           </div>
 
-          {leaderboard.length === 0 ? (
+          {leaderboardScope === 'global' && globalLoading ? (
+            <p className="text-xs font-mono text-zinc-400 py-2">
+              Syncing live global leaderboard...
+            </p>
+          ) : activeLeaderboard.length === 0 ? (
             <p className="text-xs font-mono text-zinc-400">
-              No scores saved yet. Win a 1v1 match and enter your name to rank on this device&apos;s leaderboard.
+              {leaderboardScope === 'global'
+                ? 'No player scores yet. Finish a 1v1 match and save your name to claim #1 on the board!'
+                : 'No scores saved on this device yet. Play a 1v1 match to record your Best Score.'}
             </p>
           ) : (
-            <div className="divide-y divide-zinc-900 border-t border-zinc-900">
-              {leaderboard.slice(0, 5).map((entry, idx) => {
+            <div className="max-h-80 overflow-y-auto divide-y divide-zinc-900 border-t border-zinc-900 pr-1">
+              {activeLeaderboard.map((entry, idx) => {
                 const rank = idx + 1;
+                const isCurrentUser =
+                  Boolean(authUser?.uid) && entry.authorId === authUser?.uid;
                 const rankClass =
                   rank === 1
                     ? 'text-amber-400 font-bold'
@@ -3923,15 +6291,22 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                 return (
                   <div
                     key={entry.id}
-                    className={`py-2 flex items-center justify-between gap-3 text-xs font-mono ${
-                      savedEntryId === entry.id ? 'text-white' : 'text-zinc-300'
+                    className={`py-2.5 px-2 rounded-lg flex items-center justify-between gap-3 text-xs font-mono ${
+                      savedEntryId === entry.id || isCurrentUser
+                        ? 'bg-amber-400/10 text-white'
+                        : 'text-zinc-300'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={`w-6 shrink-0 tabular-nums ${rankClass}`}>#{rank}</span>
+                      <span className={`w-7 shrink-0 tabular-nums ${rankClass}`}>#{rank}</span>
                       <span className="font-semibold text-white truncate">{entry.playerName}</span>
+                      {isCurrentUser && (
+                        <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 shrink-0">
+                          You
+                        </span>
+                      )}
                       <span className="text-[11px] text-zinc-400 truncate hidden sm:inline">
-                        {entry.fighter} · {entry.roundsRecord} · {entry.mode}
+                        {entry.fighter} · {entry.arena || 'Chinese New Year'} · {entry.roundsRecord}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 shrink-0 tabular-nums">

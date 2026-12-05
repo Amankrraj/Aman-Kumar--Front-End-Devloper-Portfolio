@@ -17,8 +17,8 @@ export const SkillsSection: React.FC = () => {
         
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10 pb-6 border-b border-zinc-800">
-          <div className="space-y-2 text-left">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs font-mono text-zinc-300">
+          <div className="space-y-1.5 text-left">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-400">
               <Cpu className="w-3.5 h-3.5 text-zinc-400" />
               <span>Skills & Stack</span>
             </div>
@@ -38,7 +38,7 @@ export const SkillsSection: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab(idx)}
                 id={`skills-tab-${idx}`}
-                className={`px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                   activeTab === idx
                     ? 'bg-white text-black font-semibold'
                     : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900 border border-zinc-800'
@@ -62,7 +62,7 @@ export const SkillsSection: React.FC = () => {
                   <div className="w-8 h-8 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300">
                     <Code2 className="w-4 h-4" />
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-400">
+                  <span className="text-[11px] font-medium text-zinc-400">
                     {skill.level}
                   </span>
                 </div>
@@ -74,9 +74,9 @@ export const SkillsSection: React.FC = () => {
 
               {/* Progress Bar & Percentage */}
               <div className="space-y-1.5 pt-3 border-t border-zinc-900">
-                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
                   <span>Proficiency</span>
-                  <span className="text-zinc-200 font-medium">{skill.percent}%</span>
+                  <span className="text-zinc-200 font-semibold tabular-nums">{skill.percent}%</span>
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-zinc-900 overflow-hidden">
                   <div

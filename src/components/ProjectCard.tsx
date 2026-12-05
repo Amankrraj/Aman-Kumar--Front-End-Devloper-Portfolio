@@ -22,9 +22,9 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
       className="w-full rounded-xl bg-zinc-950 border border-zinc-850 hover:border-zinc-700 p-5 flex flex-col justify-between shadow-xl shadow-black/60 transition-colors text-left relative overflow-hidden group"
     >
       <div className="space-y-3.5">
-        {/* Header: Language, Badges, and Stats */}
+        {/* Header: Language, Featured label, and Stats */}
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] font-mono text-zinc-300">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
             <span
               className="w-2 h-2 rounded-full"
               style={{ backgroundColor: project.languageColor || '#71717a' }}
@@ -32,13 +32,13 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
             {project.language || 'Web'}
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             {project.featured && (
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-zinc-800 text-zinc-200 border border-zinc-700">
+              <span className="text-[11px] font-semibold text-zinc-300">
                 Featured
               </span>
             )}
-            <div className="flex items-center gap-2 text-xs text-zinc-400 font-mono">
+            <div className="flex items-center gap-2 text-xs text-zinc-400 tabular-nums">
               <span className="flex items-center gap-1" title={`${project.stars} GitHub stars`}>
                 <Star className="w-3.5 h-3.5 text-zinc-400" />
                 <span>{project.stars}</span>
@@ -58,7 +58,7 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
           <h3 className="text-lg font-bold text-white tracking-tight group-hover:text-zinc-100 transition-colors line-clamp-1">
             {project.title || project.name}
           </h3>
-          <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
+          <p className="text-xs text-zinc-400 mt-0.5 truncate">
             {studentProfile.githubUsername}/{project.name}
           </p>
         </div>
@@ -71,30 +71,31 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
         {/* Highlights / Features */}
         {project.highlights && project.highlights.length > 0 && (
           <div className="space-y-1.5 pt-1">
-            <span className="text-[10px] font-mono uppercase text-zinc-400 tracking-wider block font-semibold">
+            <span className="text-[11px] font-semibold text-zinc-400 block">
               Key Highlights
             </span>
             {project.highlights.slice(0, 2).map((item, idx) => (
               <div key={idx} className="flex items-start gap-1.5 text-xs text-zinc-300">
                 <CheckCircle className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0 mt-0.5" />
-                <span className="line-clamp-1 text-[11px] text-zinc-300">{item}</span>
+                <span className="line-clamp-1 text-xs text-zinc-300">{item}</span>
               </div>
             ))}
           </div>
         )}
 
         {/* Topics / Tech Tags */}
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {(project.topics || []).slice(0, 4).map((topic) => (
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-[11px] text-zinc-400">
+          {(project.topics || []).slice(0, 4).map((topic, idx) => (
             <span
               key={topic}
               onClick={(e) => {
                 e.stopPropagation();
                 playUiClick();
               }}
-              className="px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-400 cursor-default"
+              className="cursor-default"
             >
-              #{topic}
+              {idx > 0 && <span className="mr-2.5 text-zinc-700">·</span>}
+              {topic}
             </span>
           ))}
         </div>

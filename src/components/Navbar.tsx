@@ -98,22 +98,22 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="flex items-center gap-2.5 text-zinc-100 hover:text-white transition-colors"
           id="navbar-brand-link"
         >
-          <span className="w-7 h-7 rounded-md bg-zinc-900 border border-zinc-700 flex items-center justify-center font-mono text-xs font-bold text-zinc-200">
+          <span className="w-7 h-7 rounded-md bg-zinc-900 border border-zinc-700 flex items-center justify-center text-xs font-bold text-zinc-100">
             AK
           </span>
           <div className="flex flex-col text-left">
-            <span className="text-sm font-semibold tracking-tight text-white leading-tight">
+            <span className="text-sm font-bold tracking-tight text-white leading-tight">
               {studentProfile.name}
             </span>
-            <span className="text-[11px] font-mono text-zinc-400 leading-none">
-              <span className="md:hidden lg:inline">G.J. College Bihta • BCA 2nd Yr</span>
-              <span className="hidden md:inline lg:hidden">G.J. College • BCA</span>
+            <span className="text-[11px] text-zinc-400 leading-none mt-0.5">
+              <span className="md:hidden lg:inline">G.J. College Bihta · BCA 2nd Yr</span>
+              <span className="hidden md:inline lg:hidden">G.J. College · BCA</span>
             </span>
           </div>
         </a>
 
-        {/* Tablet Nav (768px - 1023px): Streamlined 4-item pill dock */}
-        <nav className="hidden md:flex lg:hidden items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-950/70 border border-zinc-800 backdrop-blur-md text-[11px] font-mono text-zinc-400">
+        {/* Tablet Nav (768px - 1023px): Streamlined 4-item dock */}
+        <nav className="hidden md:flex lg:hidden items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-950/70 border border-zinc-800 backdrop-blur-md text-xs font-medium text-zinc-400">
           {[
             { name: 'Projects', href: '#projects' },
             { name: 'Skills', href: '#skills' },
@@ -128,15 +128,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 playUiPing();
               }}
               id={`nav-link-tablet-${link.name.toLowerCase()}`}
-              className="px-2 py-0.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-0.5 rounded-full text-zinc-400 hover:text-white hover:bg-zinc-900 transition-all cursor-pointer whitespace-nowrap"
             >
               {link.name}
             </a>
           ))}
         </nav>
 
-        {/* Desktop Nav (1024px+): Full 6-item pill dock */}
-        <nav className="hidden lg:flex items-center gap-1 lg:gap-1.5 px-3 py-1.5 rounded-full bg-zinc-950/70 border border-zinc-850/80 backdrop-blur-md shadow-inner text-xs font-mono text-zinc-400">
+        {/* Desktop Nav (1024px+): Full 6-item dock */}
+        <nav className="hidden lg:flex items-center gap-1 lg:gap-1.5 px-3 py-1.5 rounded-full bg-zinc-950/70 border border-zinc-850/80 backdrop-blur-md shadow-inner text-xs font-medium text-zinc-400">
           {navLinks.map((link) => (
             <a
               key={link.name}
@@ -165,7 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onToggleArcadeSound();
               }}
               id="navbar-arcade-sound-btn"
-              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-mono transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                 arcadeSoundEnabled
                   ? 'bg-zinc-800 text-zinc-200'
                   : 'text-zinc-500 hover:text-zinc-300'
@@ -191,7 +191,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onToggleTheme();
               }}
               id="theme-toggle-btn"
-              className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-mono text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-medium text-zinc-300 hover:text-white transition-colors cursor-pointer"
               title={`Theme: ${
                 theme === 'light'
                   ? 'Light Mode'
@@ -230,7 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onTriggerLanyardPull?.();
             }}
             id="navbar-lanyard-toggle-btn"
-            className="flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-lg text-xs font-mono font-medium bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 hover:border-zinc-700 transition-all cursor-pointer flex-shrink-0"
+            className="flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-800 hover:border-zinc-700 transition-all cursor-pointer flex-shrink-0"
             title={isLanyardExpanded ? 'Fold Student ID back up' : 'Pull Student ID down'}
           >
             <IdCard className="w-3.5 h-3.5 text-zinc-400" />
@@ -324,7 +324,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Mobile Theme Selector */}
             <div className="col-span-2 flex items-center bg-zinc-900 border border-zinc-800 rounded-lg p-1 gap-1">
-              <span className="text-[10px] font-mono text-zinc-400 px-2 uppercase">Theme:</span>
+              <span className="text-[11px] font-medium text-zinc-400 px-2">Theme:</span>
               <button
                 type="button"
                 onClick={() => {
@@ -332,7 +332,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onSelectTheme ? onSelectTheme('deep-black') : onToggleTheme();
                 }}
                 id="mobile-theme-black-btn"
-                className={`flex-1 py-1.5 px-2 text-xs font-mono rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                className={`flex-1 py-1.5 px-2 text-xs font-medium rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                   theme === 'deep-black'
                     ? 'bg-zinc-800 text-white font-semibold'
                     : 'text-zinc-400 hover:text-zinc-200'
@@ -348,7 +348,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onSelectTheme ? onSelectTheme('slate-gray') : onToggleTheme();
                 }}
                 id="mobile-theme-slate-btn"
-                className={`flex-1 py-1.5 px-2 text-xs font-mono rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                className={`flex-1 py-1.5 px-2 text-xs font-medium rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                   theme === 'slate-gray'
                     ? 'bg-zinc-800 text-white font-semibold'
                     : 'text-zinc-400 hover:text-zinc-200'
@@ -364,7 +364,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onSelectTheme ? onSelectTheme('light') : onToggleTheme();
                 }}
                 id="mobile-theme-light-btn"
-                className={`flex-1 py-1.5 px-2 text-xs font-mono rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                className={`flex-1 py-1.5 px-2 text-xs font-medium rounded-md flex items-center justify-center gap-1 transition-colors cursor-pointer ${
                   theme === 'light'
                     ? 'bg-white text-black font-semibold shadow-sm'
                     : 'text-zinc-400 hover:text-zinc-200'

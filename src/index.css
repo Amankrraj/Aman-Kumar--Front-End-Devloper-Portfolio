@@ -8,15 +8,23 @@
     -webkit-text-size-adjust: 100%;
   }
   body {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
+  }
+  h1, h2, h3 {
+    font-family: 'Outfit', 'DM Sans', sans-serif;
+    letter-spacing: -0.02em;
   }
   code, pre, .font-mono {
     font-family: 'JetBrains Mono', monospace;
   }
   .font-signature {
     font-family: 'Alex Brush', 'Caveat', cursive;
+  }
+  .font-arcade {
+    font-family: 'Barlow Condensed', 'Outfit', sans-serif;
+    letter-spacing: 0.02em;
   }
 
   /* Minimal GPU-composited scroll reveal (smooth on Android, iOS, tablet & desktop) */
@@ -380,40 +388,67 @@
 /* Arcade Monitor Screen: Preserve CRT Dark Stage for Crisp 8-Bit Pixel & 2D Fighter Render */
 .theme-light .aspect-square.bg-black,
 .theme-light .aspect-\[2\/1\].bg-black,
+.theme-light .sf-stage-screen,
 .theme-light canvas {
-  background-color: #000000 !important;
+  background-color: #05070c !important;
 }
 
 .theme-light .aspect-square.bg-black .text-white,
-.theme-light .aspect-\[2\/1\].bg-black .text-white {
+.theme-light .aspect-\[2\/1\].bg-black .text-white,
+.theme-light .sf-stage-screen .text-white {
   color: #ffffff !important;
 }
 
+.theme-light .aspect-square.bg-black .text-zinc-200,
+.theme-light .sf-stage-screen .text-zinc-200 {
+  color: #e4e4e7 !important;
+}
+
 .theme-light .aspect-square.bg-black .text-zinc-300,
-.theme-light .aspect-\[2\/1\].bg-black .text-zinc-300 {
+.theme-light .aspect-\[2\/1\].bg-black .text-zinc-300,
+.theme-light .sf-stage-screen .text-zinc-300 {
   color: #cbd5e1 !important;
 }
 
 .theme-light .aspect-square.bg-black .text-zinc-400,
-.theme-light .aspect-\[2\/1\].bg-black .text-zinc-400 {
+.theme-light .aspect-\[2\/1\].bg-black .text-zinc-400,
+.theme-light .sf-stage-screen .text-zinc-400 {
   color: #94a3b8 !important;
 }
 
 .theme-light .aspect-\[2\/1\].bg-black .bg-zinc-900,
-.theme-light .aspect-\[2\/1\].bg-black .bg-zinc-900\/90 {
+.theme-light .aspect-\[2\/1\].bg-black .bg-zinc-900\/90,
+.theme-light .sf-stage-screen .bg-zinc-900,
+.theme-light .sf-stage-screen .bg-zinc-900\/90,
+.theme-light .sf-stage-screen .bg-zinc-900\/95,
+.theme-light .sf-stage-screen .bg-zinc-900\/50 {
   background-color: rgba(24, 24, 27, 0.92) !important;
 }
 
-.theme-light .aspect-\[2\/1\].bg-black .bg-zinc-950 {
+.theme-light .aspect-\[2\/1\].bg-black .bg-zinc-950,
+.theme-light .sf-stage-screen .bg-zinc-950 {
   background-color: #09090b !important;
 }
 
-.theme-light .aspect-\[2\/1\].bg-black button.bg-white {
+.theme-light .sf-stage-screen .border-zinc-800,
+.theme-light .sf-stage-screen .border-zinc-800\/80,
+.theme-light .sf-stage-screen .border-zinc-800\/70,
+.theme-light .sf-stage-screen .border-zinc-900 {
+  border-color: #27272a !important;
+}
+
+.theme-light .sf-stage-screen .border-zinc-700 {
+  border-color: #3f3f46 !important;
+}
+
+.theme-light .aspect-\[2\/1\].bg-black button.bg-white,
+.theme-light .sf-stage-screen button.bg-white {
   background-color: #ffffff !important;
   color: #09090b !important;
 }
 
-.theme-light .aspect-\[2\/1\].bg-black button.bg-white svg {
+.theme-light .aspect-\[2\/1\].bg-black button.bg-white svg,
+.theme-light .sf-stage-screen button.bg-white svg {
   color: #09090b !important;
   stroke: #09090b !important;
 }
@@ -473,6 +508,7 @@
 }
 
 .theme-light .aspect-\[2\/1\].bg-black input.sf-dark-input,
+.theme-light .sf-stage-screen input.sf-dark-input,
 .theme-light #street-fighter-cabinet.sf-fullscreen input.sf-dark-input {
   background-color: #09090b !important;
   border-color: #3f3f46 !important;
@@ -480,11 +516,13 @@
 }
 
 .theme-light .aspect-\[2\/1\].bg-black input.sf-dark-input::placeholder,
+.theme-light .sf-stage-screen input.sf-dark-input::placeholder,
 .theme-light #street-fighter-cabinet.sf-fullscreen input.sf-dark-input::placeholder {
   color: #71717a !important;
 }
 
 .theme-light .aspect-\[2\/1\].bg-black input.sf-dark-input:focus,
+.theme-light .sf-stage-screen input.sf-dark-input:focus,
 .theme-light #street-fighter-cabinet.sf-fullscreen input.sf-dark-input:focus {
   border-color: #fbbf24 !important;
   box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.2) !important;

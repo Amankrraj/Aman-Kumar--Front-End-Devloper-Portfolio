@@ -630,64 +630,60 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
   };
 
   return (
-    <section id="arcade" className="py-20 bg-black relative border-t border-zinc-900 overflow-hidden">
+    <section id="arcade" className="py-12 sm:py-16 lg:py-20 bg-black relative border-t border-zinc-900 overflow-hidden">
       {/* Background Slate Grid Accent */}
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#1e293b15_1px,transparent_1px),linear-gradient(to_bottom,#1e293b15_1px,transparent_1px)] bg-[size:32px_32px] pointer-events-none" />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 relative z-10">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-5 lg:px-6 relative z-10">
         
         {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4 border-b border-zinc-850 pb-5">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between mb-6 sm:mb-8 gap-4 border-b border-zinc-850 pb-5 px-1 sm:px-0">
           <div>
-            <div className="flex items-center gap-2 mb-2 text-xs font-mono text-zinc-400">
-              <Gamepad2 className="w-3.5 h-3.5 text-zinc-400" />
-              <span>Arcade Zone · 1v1 Fighter &amp; Console</span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Street Clash 1v1 &amp; Dev Arcade
+            <h2 className="font-arcade text-3xl sm:text-5xl font-extrabold italic text-white tracking-wide uppercase leading-none">
+              Street Clash Arena
             </h2>
-            <p className="text-sm text-zinc-400 max-w-xl mt-1">
-              Battle 1v1 in a classic 2D Street Fighter-style arena against CPU or a local friend, play Byte Runner, or explore the Dev Console.
+            <p className="text-sm text-zinc-400 max-w-xl mt-2">
+              Pick your fighter, choose a battle stage with its own soundtrack, and climb the global rankings — or jump into Byte Runner and the Console.
             </p>
           </div>
 
-          {/* Quick Tab Switcher */}
-          <div className="flex items-center bg-zinc-950 p-1 rounded-xl border border-zinc-850 overflow-x-auto">
+          {/* Quick Tab Switcher (Organized full-width 3-col on mobile/tablet) */}
+          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-zinc-850 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setActiveTab('fighter')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'fighter'
                   ? 'bg-zinc-800 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Swords className="w-3.5 h-3.5" />
+              <Swords className="w-4 h-4 shrink-0" />
               <span>1v1 Fighter</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('game')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'game'
                   ? 'bg-zinc-800 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Gamepad2 className="w-3.5 h-3.5" />
+              <Gamepad2 className="w-4 h-4 shrink-0" />
               <span>Byte Runner</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('terminal')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] sm:min-h-[40px] px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'terminal'
                   ? 'bg-zinc-800 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Terminal className="w-3.5 h-3.5" />
-              <span>Dev Console</span>
+              <Terminal className="w-4 h-4 shrink-0" />
+              <span>Console</span>
             </button>
           </div>
         </div>
@@ -713,12 +709,9 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
               <div className="w-full max-w-[420px] rounded-2xl bg-zinc-950 border border-zinc-800 p-4 shadow-2xl shadow-black/80 relative">
                 
                 {/* Machine Header Bar */}
-                <div className="flex items-center justify-between border-b border-zinc-800 pb-3 mb-3 text-xs font-mono text-zinc-400">
+                <div className="flex items-center justify-between border-b border-zinc-800 pb-3 mb-3 text-xs text-zinc-400">
                   <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-zinc-700" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-zinc-800" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-zinc-850" />
-                    <span className="text-zinc-300 ml-1">byte_runner.bin</span>
+                    <span className="font-semibold text-zinc-200">Byte Runner</span>
                   </div>
 
                   {/* Sound & Scanline Controls */}
@@ -737,10 +730,10 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
                       type="button"
                       onClick={() => setScanlines((prev) => !prev)}
                       title={scanlines ? 'Turn off CRT scanlines' : 'Turn on CRT scanlines'}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors cursor-pointer ${
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
                         scanlines
                           ? 'bg-zinc-800 text-white border-zinc-600'
-                          : 'bg-black text-zinc-500 border-zinc-850 hover:text-zinc-300'
+                          : 'bg-black text-zinc-400 border-zinc-850 hover:text-zinc-200'
                       }`}
                     >
                       CRT
@@ -764,18 +757,18 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
                         <Gamepad2 className="w-6 h-6 text-zinc-200" />
                       </div>
                       <div className="space-y-1">
-                        <h3 className="text-lg font-bold text-white font-mono">READY PLAYER ONE</h3>
-                        <p className="text-xs text-zinc-400 max-w-xs font-mono">
-                          Navigate the dev cursor to absorb clean code packets and level up.
+                        <h3 className="font-arcade text-2xl font-extrabold italic tracking-wide uppercase text-white">Ready to Play</h3>
+                        <p className="text-xs text-zinc-400 max-w-xs">
+                          Steer the runner to collect code blocks, commits, and stars while dodging bugs.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={startGame}
-                        className="px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-semibold text-xs font-mono flex items-center gap-2 transition-transform hover:scale-105 shadow-xl cursor-pointer"
+                        className="px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-bold text-xs flex items-center gap-2 transition-transform hover:scale-105 shadow-xl cursor-pointer"
                       >
                         <Play className="w-4 h-4 fill-black" />
-                        <span>START RUNNER</span>
+                        <span>Start Game</span>
                       </button>
                     </div>
                   )}
@@ -783,31 +776,31 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
                   {/* Game Over Overlay */}
                   {isGameOver && (
                     <div className="absolute inset-0 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center space-y-3 z-30">
-                      <span className="text-[10px] font-mono uppercase text-zinc-400 tracking-wider">
-                        CRITICAL STACK EXCEPTION
+                      <span className="text-xs font-semibold uppercase text-zinc-400 tracking-wider">
+                        Run Ended
                       </span>
-                      <h3 className="text-xl font-extrabold text-white font-mono">GAME OVER</h3>
-                      <div className="p-3 rounded-lg bg-zinc-900 border border-zinc-800 w-full max-w-[240px] space-y-1 font-mono text-xs text-left">
+                      <h3 className="font-arcade text-3xl font-extrabold italic text-white uppercase">Game Over</h3>
+                      <div className="p-3 rounded-lg bg-zinc-900 border border-zinc-800 w-full max-w-[240px] space-y-1.5 text-xs text-left">
                         <div className="flex justify-between text-zinc-400">
-                          <span>Final Score:</span>
-                          <span className="text-white font-bold">{score}</span>
+                          <span>Final Score</span>
+                          <span className="text-white font-bold tabular-nums">{score}</span>
                         </div>
                         <div className="flex justify-between text-zinc-400">
-                          <span>High Score:</span>
-                          <span className="text-zinc-200">{Math.max(score, highScore)}</span>
+                          <span>High Score</span>
+                          <span className="text-zinc-200 font-medium tabular-nums">{Math.max(score, highScore)}</span>
                         </div>
                         <div className="flex justify-between text-zinc-400">
-                          <span>Lines of Code:</span>
-                          <span className="text-zinc-200">{linesOfCode}</span>
+                          <span>Lines of Code</span>
+                          <span className="text-zinc-200 font-medium tabular-nums">{linesOfCode}</span>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={startGame}
-                        className="px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-semibold text-xs font-mono flex items-center gap-2 transition-transform hover:scale-105 cursor-pointer mt-2"
+                        className="px-5 py-2.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-bold text-xs flex items-center gap-2 transition-transform hover:scale-105 cursor-pointer mt-2"
                       >
                         <RotateCcw className="w-4 h-4" />
-                        <span>RETRY SESSION</span>
+                        <span>Play Again</span>
                       </button>
                     </div>
                   )}
@@ -816,11 +809,11 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
                   {isPlaying && isPaused && (
                     <div className="absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center space-y-3">
                       <Pause className="w-8 h-8 text-zinc-300 animate-pulse" />
-                      <span className="text-sm font-mono text-white font-bold">SESSION PAUSED</span>
+                      <span className="font-arcade text-2xl italic text-white font-bold uppercase tracking-wide">Paused</span>
                       <button
                         type="button"
                         onClick={() => setIsPaused(false)}
-                        className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-mono text-white cursor-pointer"
+                        className="px-4 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white cursor-pointer"
                       >
                         Resume (Space)
                       </button>
@@ -830,7 +823,7 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
 
                 {/* Mobile Tactile Slate D-Pad */}
                 <div className="mt-4 pt-3 border-t border-zinc-850 flex flex-col items-center">
-                  <div className="text-[10px] font-mono text-zinc-500 mb-2">TACTILE CONTROLS</div>
+                  <div className="text-[11px] font-medium text-zinc-400 mb-2">Touch Controls</div>
                   <div className="grid grid-cols-3 gap-2 w-48">
                     <div />
                     <button
@@ -858,9 +851,9 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
                         if (isPlaying) setIsPaused((prev) => !prev);
                         else startGame();
                       }}
-                      className="h-10 rounded-lg bg-black active:bg-zinc-900 border border-zinc-700 text-zinc-300 text-[10px] font-mono flex items-center justify-center cursor-pointer shadow-sm"
+                      className="h-10 rounded-lg bg-black active:bg-zinc-900 border border-zinc-700 text-zinc-200 text-[11px] font-semibold flex items-center justify-center cursor-pointer shadow-sm"
                     >
-                      {isPlaying ? (isPaused ? 'RESUME' : 'PAUSE') : 'START'}
+                      {isPlaying ? (isPaused ? 'Resume' : 'Pause') : 'Start'}
                     </button>
 
                     <button
@@ -894,10 +887,10 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
               {/* HUD Stats Dashboard */}
               <div className="p-5 rounded-2xl bg-zinc-950 border border-zinc-850 space-y-4">
                 <div className="flex items-center justify-between border-b border-zinc-850 pb-3">
-                  <span className="text-xs font-mono uppercase text-zinc-400 font-semibold tracking-wider">
-                    Telemetry & Score
+                  <span className="text-xs font-semibold uppercase text-zinc-300 tracking-wider">
+                    Score & Stats
                   </span>
-                  <div className="flex items-center gap-1.5 text-xs font-mono text-zinc-300">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300 tabular-nums">
                     <Trophy className="w-3.5 h-3.5 text-zinc-400" />
                     <span>Best: {highScore}</span>
                   </div>
@@ -906,62 +899,62 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
                 {/* Score Big Display */}
                 <div className="grid grid-cols-3 gap-3 text-center">
                   <div className="p-3 rounded-xl bg-black border border-zinc-850">
-                    <span className="text-[10px] font-mono text-zinc-500 uppercase block">Score</span>
-                    <span className="text-2xl font-bold font-mono text-white">{score}</span>
+                    <span className="text-[11px] font-medium text-zinc-400 block">Score</span>
+                    <span className="text-2xl font-bold tabular-nums text-white">{score}</span>
                   </div>
                   <div className="p-3 rounded-xl bg-black border border-zinc-850">
-                    <span className="text-[10px] font-mono text-zinc-500 uppercase block">Level</span>
-                    <span className="text-2xl font-bold font-mono text-zinc-200">{level}</span>
+                    <span className="text-[11px] font-medium text-zinc-400 block">Level</span>
+                    <span className="text-2xl font-bold tabular-nums text-zinc-200">{level}</span>
                   </div>
                   <div className="p-3 rounded-xl bg-black border border-zinc-850">
-                    <span className="text-[10px] font-mono text-zinc-500 uppercase block">LOC Written</span>
-                    <span className="text-2xl font-bold font-mono text-zinc-300">{linesOfCode}</span>
+                    <span className="text-[11px] font-medium text-zinc-400 block">Lines</span>
+                    <span className="text-2xl font-bold tabular-nums text-zinc-300">{linesOfCode}</span>
                   </div>
                 </div>
 
                 {/* Collectibles Legend */}
                 <div className="space-y-2 pt-2 border-t border-zinc-900">
-                  <span className="text-[10px] font-mono uppercase text-zinc-400 tracking-wider block font-semibold">
-                    Payload Items
+                  <span className="text-xs font-semibold text-zinc-300 block">
+                    Collectibles
                   </span>
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                  <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="p-2 rounded-lg bg-black border border-zinc-900 flex items-center gap-2">
-                      <span className="w-4 h-4 bg-zinc-800 rounded border border-zinc-700 flex items-center justify-center text-[10px] font-bold text-zinc-300">
+                      <span className="w-5 h-5 bg-zinc-800 rounded border border-zinc-700 flex items-center justify-center text-[11px] font-mono font-bold text-zinc-300">
                         ;
                       </span>
                       <div>
-                        <div className="text-zinc-200 text-[11px]">Clean Code</div>
-                        <div className="text-[10px] text-zinc-500">+10 pts</div>
+                        <div className="text-zinc-200 text-xs font-medium">Clean Code</div>
+                        <div className="text-[11px] text-zinc-500 tabular-nums">+10 pts</div>
                       </div>
                     </div>
 
                     <div className="p-2 rounded-lg bg-black border border-zinc-900 flex items-center gap-2">
-                      <span className="w-4 h-4 bg-zinc-300 text-black rounded-full flex items-center justify-center text-[10px] font-bold">
+                      <span className="w-5 h-5 bg-zinc-300 text-black rounded-full flex items-center justify-center text-[10px] font-bold">
                         ●
                       </span>
                       <div>
-                        <div className="text-zinc-200 text-[11px]">Git Commit</div>
-                        <div className="text-[10px] text-zinc-500">+25 pts</div>
+                        <div className="text-zinc-200 text-xs font-medium">Git Commit</div>
+                        <div className="text-[11px] text-zinc-500 tabular-nums">+25 pts</div>
                       </div>
                     </div>
 
                     <div className="p-2 rounded-lg bg-black border border-zinc-900 flex items-center gap-2">
-                      <span className="w-4 h-4 bg-white text-black rounded-full flex items-center justify-center text-[10px] font-bold">
+                      <span className="w-5 h-5 bg-white text-black rounded-full flex items-center justify-center text-[11px] font-bold">
                         ★
                       </span>
                       <div>
-                        <div className="text-zinc-200 text-[11px]">Prod Release</div>
-                        <div className="text-[10px] text-zinc-500">+50 pts</div>
+                        <div className="text-zinc-200 text-xs font-medium">Release Star</div>
+                        <div className="text-[11px] text-zinc-500 tabular-nums">+50 pts</div>
                       </div>
                     </div>
 
                     <div className="p-2 rounded-lg bg-black border border-zinc-900 flex items-center gap-2">
-                      <span className="w-4 h-4 bg-zinc-900 text-zinc-300 border border-zinc-700 rounded flex items-center justify-center text-[10px] font-bold">
+                      <span className="w-5 h-5 bg-zinc-900 text-zinc-300 border border-zinc-700 rounded flex items-center justify-center text-[11px] font-bold">
                         ✕
                       </span>
                       <div>
-                        <div className="text-zinc-400 text-[11px]">Syntax Bug</div>
-                        <div className="text-[10px] text-zinc-600">Avoid!</div>
+                        <div className="text-zinc-300 text-xs font-medium">Syntax Bug</div>
+                        <div className="text-[11px] text-zinc-500">Avoid!</div>
                       </div>
                     </div>
                   </div>
@@ -969,36 +962,36 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
 
                 {/* Configuration Options */}
                 <div className="space-y-3 pt-2 border-t border-zinc-900">
-                  <span className="text-[10px] font-mono uppercase text-zinc-400 tracking-wider block font-semibold">
-                    Engine Settings
+                  <span className="text-xs font-semibold text-zinc-300 block">
+                    Game Settings
                   </span>
 
                   {/* Wall mode */}
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-zinc-300">Grid Boundary Mode:</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-300">Wall Mode</span>
                     <button
                       type="button"
                       onClick={() => setWrapWalls((prev) => !prev)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-mono border transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors cursor-pointer ${
                         wrapWalls
                           ? 'bg-zinc-800 text-white border-zinc-600'
                           : 'bg-black text-zinc-400 border-zinc-800'
                       }`}
                     >
-                      {wrapWalls ? 'Wrap-Around Grid' : 'Hard Wall Collision'}
+                      {wrapWalls ? 'Wrap Around' : 'Solid Walls'}
                     </button>
                   </div>
 
                   {/* Difficulty selector */}
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-zinc-300">Clock Frequency:</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-300">Speed</span>
                     <div className="flex items-center gap-1">
                       {(['relaxed', 'normal', 'turbo'] as const).map((mode) => (
                         <button
                           key={mode}
                           type="button"
                           onClick={() => setDifficulty(mode)}
-                          className={`px-2 py-0.5 rounded text-[11px] font-mono capitalize border transition-colors cursor-pointer ${
+                          className={`px-2.5 py-1 rounded text-xs font-medium capitalize border transition-colors cursor-pointer ${
                             difficulty === mode
                               ? 'bg-zinc-700 text-white border-zinc-500 font-semibold'
                               : 'bg-black text-zinc-400 border-zinc-850 hover:text-zinc-200'
@@ -1015,9 +1008,9 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
 
               {/* Developer Quick-Command Card */}
               <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-850 space-y-2.5 text-left">
-                <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
-                  <span>CLI INSTALL CARD</span>
-                  <span className="text-[10px] text-zinc-500">Node Package</span>
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="font-semibold text-zinc-300">Quick Command</span>
+                  <span className="text-[11px] text-zinc-500">CLI Card</span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-black border border-zinc-800 flex items-center justify-between gap-2">
                   <span className="text-xs font-mono text-zinc-200 truncate">

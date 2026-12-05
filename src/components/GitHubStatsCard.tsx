@@ -155,12 +155,12 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
           <h3 className="text-sm font-semibold text-white tracking-tight truncate">
             GitHub Activity Summary
           </h3>
-          <span className="text-xs text-zinc-500 font-mono truncate">
+          <span className="text-xs text-zinc-400 truncate">
             · @{studentProfile.githubUsername}
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-xs font-mono text-zinc-400">
+        <div className="flex items-center gap-3 text-xs text-zinc-400">
           {loadingStats || loadingRepos ? (
             <span className="inline-flex items-center gap-1.5 text-zinc-400">
               <RefreshCw className="w-3 h-3 animate-spin" />
@@ -183,10 +183,10 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
               <GitCommitHorizontal className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
               <span className="truncate">Contributions</span>
             </div>
-            <div className="text-2xl font-bold text-white font-mono tabular-nums tracking-tight">
+            <div className="text-2xl font-bold text-white tabular-nums tracking-tight">
               {totalContributions}
             </div>
-            <div className="text-[11px] text-zinc-500 font-mono">Last 365 days</div>
+            <div className="text-[11px] text-zinc-500">Last 365 days</div>
           </div>
 
           <div className="space-y-1">
@@ -194,10 +194,10 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
               <Star className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
               <span className="truncate">Total Stars</span>
             </div>
-            <div className="text-2xl font-bold text-white font-mono tabular-nums tracking-tight">
+            <div className="text-2xl font-bold text-white tabular-nums tracking-tight">
               {totalStars}
             </div>
-            <div className="text-[11px] text-zinc-500 font-mono">
+            <div className="text-[11px] text-zinc-500 tabular-nums">
               {totalForks} {totalForks === 1 ? 'fork' : 'forks'}
             </div>
           </div>
@@ -207,10 +207,10 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
               <FolderGit2 className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
               <span className="truncate">Repositories</span>
             </div>
-            <div className="text-2xl font-bold text-white font-mono tabular-nums tracking-tight">
+            <div className="text-2xl font-bold text-white tabular-nums tracking-tight">
               {projects.length}
             </div>
-            <div className="text-[11px] text-zinc-500 font-mono">Public repos</div>
+            <div className="text-[11px] text-zinc-500">Public repos</div>
           </div>
         </div>
 
@@ -219,8 +219,8 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
           {/* Top Languages Distribution */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-zinc-200">Top Languages</span>
-              <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+              <span className="font-semibold text-zinc-200">Top Languages</span>
+              <span className="text-[11px] text-zinc-500 tabular-nums">
                 {topLanguages.length} languages across codebase
               </span>
             </div>
@@ -245,7 +245,7 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
             </div>
 
             {/* Clean Unboxed Language Legend */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-mono tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs tabular-nums">
               {topLanguages.map((lang) => (
                 <div key={lang.name} className="flex items-center gap-1.5 text-zinc-300">
                   <span
@@ -253,7 +253,7 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
                     style={{ backgroundColor: lang.color }}
                     aria-hidden="true"
                   />
-                  <span>{lang.name}</span>
+                  <span className="font-medium">{lang.name}</span>
                   <span className="text-zinc-500">{lang.percent}%</span>
                 </div>
               ))}
@@ -263,7 +263,7 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
           {/* Compact Recent Contribution Activity Bar (only rendered when live daily history loads) */}
           {recentDays.length > 0 && (
             <div className="pt-3 border-t border-zinc-900 flex items-center justify-between gap-3">
-              <span className="text-[11px] font-mono text-zinc-500 whitespace-nowrap">
+              <span className="text-[11px] text-zinc-500 whitespace-nowrap">
                 Recent 8-Week Activity
               </span>
               <div className="flex items-center gap-[3px] overflow-hidden" aria-hidden="true">

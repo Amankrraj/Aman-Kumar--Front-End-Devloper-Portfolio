@@ -1,0 +1,93 @@
+{
+  "entities": {
+    "LeaderboardScore": {
+      "title": "LeaderboardScore",
+      "description": "A verified 1v1 fighting game player's best score published to the global leaderboard.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authenticated player who submitted the score.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Public fighter display name entered after a match.",
+          "minLength": 1,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-\\.]+$"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Highest calculated arcade match score (0 to 100000)."
+        },
+        "fighter": {
+          "type": "string",
+          "description": "Selected fighter character name.",
+          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA"],
+          "maxLength": 16
+        },
+        "opponent": {
+          "type": "string",
+          "description": "Opponent fighter character name.",
+          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA"],
+          "maxLength": 16
+        },
+        "arena": {
+          "type": "string",
+          "description": "Battle arena stage where the match was fought.",
+          "enum": ["Chinese New Year", "Mahabharata Kurukshetra", "Neon Rooftop Dojo"],
+          "maxLength": 32
+        },
+        "mode": {
+          "type": "string",
+          "description": "Match mode and CPU difficulty label.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "roundsRecord": {
+          "type": "string",
+          "description": "Final Best-of-3 rounds result.",
+          "enum": ["2-0", "2-1", "1-0", "1-2", "0-2", "1-1", "0-0"],
+          "maxLength": 8
+        },
+        "maxCombo": {
+          "type": "integer",
+          "description": "Highest combo chain landed in the match (0 to 99)."
+        },
+        "perfectRounds": {
+          "type": "integer",
+          "description": "Number of zero-damage perfect rounds won (0 to 3)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned timestamp when the score was submitted."
+        }
+      },
+      "required": [
+        "authorId",
+        "playerName",
+        "score",
+        "fighter",
+        "opponent",
+        "arena",
+        "mode",
+        "roundsRecord",
+        "maxCombo",
+        "perfectRounds",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/leaderboard/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardScore"
+      },
+      "description": "Publicly readable global leaderboard of verified 1v1 Street Clash victories sorted by score."
+    }
+  }
+}
