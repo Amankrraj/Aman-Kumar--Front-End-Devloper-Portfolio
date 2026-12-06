@@ -18,7 +18,6 @@ import {
   ArrowDown,
   Maximize2,
   Minimize2,
-  Smartphone,
   RotateCw,
   Gamepad2,
   Keyboard,
@@ -802,10 +801,13 @@ const detectMobileOrTablet = (): boolean => {
     /iPhone|iPad|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isTabletUA = /Tablet|iPad|PlayBook|Silk|Kindle/i.test(ua);
+  const hasCoarsePointer = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
   const isCoarseOnly =
-    Boolean(window.matchMedia?.('(pointer: coarse)').matches) &&
+    hasCoarsePointer &&
     !Boolean(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches);
-  return isAndroid || isIOS || isTabletUA || isCoarseOnly;
+  const isTouchTabletViewport =
+    hasCoarsePointer && navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) <= 1024;
+  return isAndroid || isIOS || isTabletUA || isCoarseOnly || isTouchTabletViewport;
 };
 
 const loadStoredKeyBindings = (): KeyBindings => {
@@ -837,6 +839,7 @@ interface VirtualJoystickProps {
   size?: number;
   label?: string;
   accentClass?: string;
+  rotated90?: boolean;
   onDirectionChange: (dirs: { left: boolean; right: boolean; up: boolean; down: boolean }) => void;
 }
 
@@ -844,6 +847,7 @@ const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
   size = 112,
   label = 'MOVE',
   accentClass = 'border-zinc-600/80',
+  rotated90 = false,
   onDirectionChange,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
@@ -857,8 +861,11 @@ const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
     const rect = el.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const rawX = clientX - cx;
-    const rawY = clientY - cy;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    // Map screen-space deltas into rotated visual coordinates when CSS 90deg auto-landscape is active
+    const rawX = rotated90 ? dy : dx;
+    const rawY = rotated90 ? -dx : dy;
     const dist = Math.hypot(rawX, rawY);
     const clampedDist = Math.min(dist, maxDist);
     const angle = Math.atan2(rawY, rawX);
@@ -973,8 +980,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   );
   const [isMobileOrTablet, setIsMobileOrTablet] = useState<boolean>(() => detectMobileOrTablet());
   const [showTouchOverlay, setShowTouchOverlay] = useState<boolean>(true);
-  const [dismissRotatePrompt, setDismissRotatePrompt] = useState<boolean>(false);
-  const [rotateHintMsg, setRotateHintMsg] = useState<string>('');
+  const [preferPortraitMode, setPreferPortraitMode] = useState<boolean>(false);
   const [keyBindings, setKeyBindings] = useState<KeyBindings>(() => loadStoredKeyBindings());
   const [touchPrefs, setTouchPrefs] = useState<TouchPrefs>(() => loadStoredTouchPrefs());
   const [showControlsModal, setShowControlsModal] = useState<boolean>(false);
@@ -1025,12 +1031,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     matchWinner: '' as '' | 'P1' | 'P2' | 'DRAW',
   });
 
-  // CRT Combo Counter increment glow pulse ticks
-  const [p1ComboGlowTick, setP1ComboGlowTick] = useState(0);
-  const [p2ComboGlowTick, setP2ComboGlowTick] = useState(0);
-  const prevP1ComboRef = useRef(0);
-  const prevP2ComboRef = useRef(0);
-
   // Mutable simulation refs (zero React churn inside 60fps loop)
   const matchStateRef = useRef<MatchState>('TITLE_MENU');
   const modeRef = useRef<GameMode>('cpu');
@@ -1050,7 +1050,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const lastSecondRef = useRef(0);
   const phaseTimerRef = useRef(0);
   const hitStopRef = useRef(0);
-  const shakeRef = useRef(0);
   const superFlashRef = useRef(0);
   const keysRef = useRef<Record<string, boolean>>({});
   const touchKeysRef = useRef<Record<string, boolean>>({});
@@ -1378,7 +1377,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     setIsVictorySongPlaying(false);
   }, []);
 
-  // Synthesized Upbeat Retro Arcade Victory Anthem (plays automatically after victory)
+  // Synthesized Smooth & Simple Rap Instrumental Beat (plays automatically after match ends)
   const playVictorySong = useCallback(
     (isVictory: boolean) => {
       stopVictorySong();
@@ -1396,132 +1395,274 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         }
 
         const masterGain = ctx.createGain();
-        masterGain.gain.setValueAtTime(0.14, ctx.currentTime);
+        masterGain.gain.setValueAtTime(0.24, ctx.currentTime);
         masterGain.connect(ctx.destination);
 
         const createdNodes: AudioNode[] = [masterGain];
-        const t0 = ctx.currentTime + 0.08;
+        const t0 = ctx.currentTime + 0.06;
 
-        const scheduleTone = (
-          freq: number,
-          startSec: number,
-          durSec: number,
-          type: OscillatorType,
-          vol: number
-        ) => {
+        // Reusable short white-noise buffer for crisp snare/clap & hi-hats
+        const noiseLen = Math.floor(ctx.sampleRate * 0.22);
+        const noiseBuffer = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+        const noiseData = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < noiseLen; i++) {
+          noiseData[i] = Math.random() * 2 - 1;
+        }
+
+        // Warm 808 kick (smooth pitch envelope)
+        const scheduleKick = (startSec: number, gainPeak = 0.72) => {
           const osc = ctx.createOscillator();
           const env = ctx.createGain();
-          osc.type = type;
-          osc.frequency.setValueAtTime(freq, t0 + startSec);
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(128, t0 + startSec);
+          osc.frequency.exponentialRampToValueAtTime(45, t0 + startSec + 0.13);
           env.gain.setValueAtTime(0.0001, t0 + startSec);
-          env.gain.linearRampToValueAtTime(vol, t0 + startSec + 0.018);
-          env.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + durSec);
+          env.gain.linearRampToValueAtTime(gainPeak, t0 + startSec + 0.008);
+          env.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + 0.34);
           osc.connect(env);
           env.connect(masterGain);
           osc.start(t0 + startSec);
-          osc.stop(t0 + startSec + durSec + 0.02);
+          osc.stop(t0 + startSec + 0.36);
           createdNodes.push(osc, env);
         };
 
+        // Crisp laid-back rap snare/clap
+        const scheduleSnare = (startSec: number, gainPeak = 0.28) => {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(1750, t0 + startSec);
+          bp.Q.setValueAtTime(0.9, t0 + startSec);
+          const nEnv = ctx.createGain();
+          nEnv.gain.setValueAtTime(0.0001, t0 + startSec);
+          nEnv.gain.linearRampToValueAtTime(gainPeak, t0 + startSec + 0.005);
+          nEnv.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + 0.15);
+          src.connect(bp);
+          bp.connect(nEnv);
+          nEnv.connect(masterGain);
+          src.start(t0 + startSec);
+          src.stop(t0 + startSec + 0.17);
+
+          const body = ctx.createOscillator();
+          const bEnv = ctx.createGain();
+          body.type = 'triangle';
+          body.frequency.setValueAtTime(195, t0 + startSec);
+          body.frequency.exponentialRampToValueAtTime(115, t0 + startSec + 0.08);
+          bEnv.gain.setValueAtTime(0.0001, t0 + startSec);
+          bEnv.gain.linearRampToValueAtTime(gainPeak * 0.55, t0 + startSec + 0.005);
+          bEnv.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + 0.1);
+          body.connect(bEnv);
+          bEnv.connect(masterGain);
+          body.start(t0 + startSec);
+          body.stop(t0 + startSec + 0.12);
+
+          createdNodes.push(src, bp, nEnv, body, bEnv);
+        };
+
+        // Light silky hi-hat tick
+        const scheduleHat = (startSec: number, gainPeak = 0.095, dur = 0.045) => {
+          const src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(7600, t0 + startSec);
+          const env = ctx.createGain();
+          env.gain.setValueAtTime(0.0001, t0 + startSec);
+          env.gain.linearRampToValueAtTime(gainPeak, t0 + startSec + 0.003);
+          env.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + dur);
+          src.connect(hp);
+          hp.connect(env);
+          env.connect(masterGain);
+          src.start(t0 + startSec);
+          src.stop(t0 + startSec + dur + 0.015);
+          createdNodes.push(src, hp, env);
+        };
+
+        // Deep smooth 808 sub-bass note
+        const schedule808 = (freq: number, startSec: number, durSec: number, vol = 0.42) => {
+          const osc = ctx.createOscillator();
+          const lp = ctx.createBiquadFilter();
+          const env = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq * 1.04, t0 + startSec);
+          osc.frequency.exponentialRampToValueAtTime(freq, t0 + startSec + 0.06);
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(220, t0 + startSec);
+          env.gain.setValueAtTime(0.0001, t0 + startSec);
+          env.gain.linearRampToValueAtTime(vol, t0 + startSec + 0.025);
+          env.gain.setValueAtTime(vol * 0.85, t0 + startSec + Math.max(0.06, durSec * 0.65));
+          env.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + durSec);
+          osc.connect(lp);
+          lp.connect(env);
+          env.connect(masterGain);
+          osc.start(t0 + startSec);
+          osc.stop(t0 + startSec + durSec + 0.03);
+          createdNodes.push(osc, lp, env);
+        };
+
+        // Smooth filtered electric piano (Rhodes-style warm chord)
+        const scheduleChord = (notes: number[], startSec: number, durSec: number, vol = 0.11) => {
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(1150, t0 + startSec);
+          lp.frequency.exponentialRampToValueAtTime(680, t0 + startSec + durSec);
+          lp.connect(masterGain);
+          createdNodes.push(lp);
+
+          for (const freq of notes) {
+            const osc = ctx.createOscillator();
+            const env = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, t0 + startSec);
+            env.gain.setValueAtTime(0.0001, t0 + startSec);
+            env.gain.linearRampToValueAtTime(vol, t0 + startSec + 0.045);
+            env.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + durSec);
+            osc.connect(env);
+            env.connect(lp);
+            osc.start(t0 + startSec);
+            osc.stop(t0 + startSec + durSec + 0.03);
+            createdNodes.push(osc, env);
+          }
+        };
+
+        // Silky chill rap melodic pluck/hook
+        const scheduleHookNote = (freq: number, startSec: number, durSec: number, vol = 0.16) => {
+          const osc = ctx.createOscillator();
+          const lp = ctx.createBiquadFilter();
+          const env = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t0 + startSec);
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(1800, t0 + startSec);
+          env.gain.setValueAtTime(0.0001, t0 + startSec);
+          env.gain.linearRampToValueAtTime(vol, t0 + startSec + 0.02);
+          env.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + durSec);
+          osc.connect(lp);
+          lp.connect(env);
+          env.connect(masterGain);
+          osc.start(t0 + startSec);
+          osc.stop(t0 + startSec + durSec + 0.02);
+          createdNodes.push(osc, lp, env);
+        };
+
+        // 88 BPM laid-back hip-hop groove (1 quarter beat ≈ 0.6818s)
+        const beat = 60 / 88;
+
         if (isVictory) {
-          // 144 BPM Upbeat Champion Arcade Anthem (Fanfare -> Hero Melody -> Sparkle Finale)
-          const beat = 0.21;
-          const leadMelody: Array<[number, number, number]> = [
-            // Bar 1: Triumphant Brass Fanfare
-            [523.25, 0, 0.85],      // C5
-            [659.25, 1, 0.85],      // E5
-            [783.99, 2, 0.85],      // G5
-            [1046.5, 3, 2.2],       // C6
-            [783.99, 5.5, 0.7],     // G5
-            [1046.5, 6.25, 1.55],   // C6
-            // Bar 2: Energetic Victory Chorus
-            [880.0, 8, 0.9],        // A5
-            [987.77, 9, 0.9],       // B5
-            [1046.5, 10, 1.3],      // C6
-            [783.99, 11.5, 0.85],   // G5
-            [880.0, 12.5, 0.85],    // A5
-            [783.99, 13.5, 0.85],   // G5
-            [659.25, 14.5, 1.35],   // E5
-            // Bar 3: Rising Champion Groove
-            [698.46, 16, 0.85],     // F5
-            [880.0, 17, 0.85],      // A5
-            [1046.5, 18, 1.2],      // C6
-            [1174.66, 19.5, 0.9],   // D6
-            [1046.5, 20.5, 0.85],   // C6
-            [987.77, 21.5, 0.9],    // B5
-            [1174.66, 22.5, 1.35],  // D6
-            // Bar 4: Grand Finale Arpeggio & High C6 Hold
-            [1046.5, 24, 0.45],     // C6
-            [1318.51, 24.5, 0.45],  // E6
-            [1567.98, 25, 0.45],    // G6
-            [1046.5, 25.6, 3.2],    // C6 sustain
-          ];
+          // 4-bar Smooth & Simple Chill Rap Victory Loop (16 beats ≈ 10.9s)
+          const totalBars = 4;
 
-          const bassLine: Array<[number, number, number]> = [
-            [130.81, 0, 1.8],  // C3
-            [196.0, 2, 1.8],   // G3
-            [130.81, 4, 1.8],  // C3
-            [196.0, 6, 1.8],   // G3
-            [174.61, 8, 1.8],  // F3
-            [174.61, 10, 1.8], // F3
-            [130.81, 12, 1.8], // C3
-            [196.0, 14, 1.8],  // G3
-            [174.61, 16, 1.8], // F3
-            [196.0, 18, 1.8],  // G3
-            [220.0, 20, 1.8],  // A3
-            [196.0, 22, 1.8],  // G3
-            [130.81, 24, 4.4], // C3 finale
+          // Warm chord progression: Am9 -> Fmaj7 -> Dm9 -> Em7
+          const chordBars: Array<[number[], number]> = [
+            [[220.0, 261.63, 329.63, 392.0], 0],   // Am7
+            [[174.61, 220.0, 261.63, 329.63], 4],  // Fmaj7
+            [[146.83, 220.0, 261.63, 329.63], 8],  // Dm9
+            [[164.81, 246.94, 293.66, 392.0], 12], // Em7
           ];
-
-          const chords: Array<[number[], number, number]> = [
-            [[261.63, 329.63, 392.0], 0, 3.6],   // C maj
-            [[261.63, 329.63, 392.0], 4, 3.6],   // C maj
-            [[349.23, 440.0, 523.25], 8, 3.6],   // F maj
-            [[261.63, 329.63, 392.0], 12, 3.6],  // C maj
-            [[349.23, 440.0, 523.25], 16, 3.6],  // F maj
-            [[392.0, 493.88, 587.33], 20, 3.6],  // G maj
-            [[261.63, 329.63, 392.0, 523.25], 24, 4.6], // C maj7-8 finale
-          ];
-
-          for (const [freq, step, len] of leadMelody) {
-            scheduleTone(freq, step * beat, len * beat, 'square', 0.44);
+          for (const [notes, startBeat] of chordBars) {
+            scheduleChord(notes, startBeat * beat, 3.85 * beat, 0.095);
           }
-          for (const [freq, step, len] of bassLine) {
-            scheduleTone(freq, step * beat, len * beat, 'triangle', 0.52);
+
+          // Deep 808 sub-bass groove
+          const subNotes: Array<[number, number, number]> = [
+            [55.0, 0, 2.4],     // A1
+            [55.0, 2.75, 1.1],  // A1 bounce
+            [43.65, 4, 2.4],    // F1
+            [43.65, 6.75, 1.1], // F1 bounce
+            [73.42, 8, 2.4],    // D2
+            [65.41, 10.75, 1.1],// C2 walk
+            [82.41, 12, 2.4],   // E2
+            [55.0, 14.75, 1.2], // A1 resolve
+          ];
+          for (const [freq, startBeat, durBeats] of subNotes) {
+            schedule808(freq, startBeat * beat, durBeats * beat, 0.42);
           }
-          for (const [notes, step, len] of chords) {
-            for (const f of notes) {
-              scheduleTone(f, step * beat, len * beat, 'sine', 0.16);
+
+          // Clean boom-bap / smooth rap drum pocket per bar
+          for (let bar = 0; bar < totalBars; bar++) {
+            const b = bar * 4;
+            // Kicks
+            scheduleKick(b * beat, 0.7);
+            scheduleKick((b + 2.5) * beat, 0.56);
+            scheduleKick((b + 2.75) * beat, 0.64);
+            // Snare on 2 and 4
+            scheduleSnare((b + 1) * beat, 0.26);
+            scheduleSnare((b + 3) * beat, 0.28);
+            // Smooth 8th-note hi-hats with light swing feel
+            for (let h = 0; h < 8; h++) {
+              const offset = h * 0.5 + (h % 2 === 1 ? 0.03 : 0);
+              const accent = h % 2 === 0 ? 0.095 : 0.06;
+              scheduleHat((b + offset) * beat, accent, 0.045);
+            }
+            // Subtle smooth hi-hat roll at the end of bar 2 & 4
+            if (bar === 1 || bar === 3) {
+              scheduleHat((b + 3.625) * beat, 0.07, 0.032);
+              scheduleHat((b + 3.75) * beat, 0.085, 0.032);
+              scheduleHat((b + 3.875) * beat, 0.075, 0.032);
             }
           }
 
-          victorySongNodesRef.current = createdNodes;
-          setIsVictorySongPlaying(true);
-          victorySongTimerRef.current = window.setTimeout(() => {
-            setIsVictorySongPlaying(false);
-            victorySongNodesRef.current = [];
-            victorySongTimerRef.current = null;
-          }, Math.round(29.5 * beat * 1000));
-        } else {
-          // Short Retro Arcade Defeat Cadence
-          const defeatNotes: Array<[number, number, number]> = [
-            [392.0, 0, 0.28],     // G4
-            [369.99, 0.3, 0.28],  // F#4
-            [349.23, 0.6, 0.3],   // F4
-            [311.13, 0.94, 0.42], // Eb4
-            [261.63, 1.4, 0.95],  // C4
+          // Simple, silky A-minor pentatonic chill rap hook
+          const rapHook: Array<[number, number, number]> = [
+            // Bar 1
+            [440.0, 0.5, 0.75],   // A4
+            [523.25, 1.5, 0.9],   // C5
+            [659.25, 2.5, 1.25],  // E5
+            // Bar 2
+            [587.33, 4.5, 0.85],  // D5
+            [523.25, 5.5, 0.85],  // C5
+            [440.0, 6.5, 1.25],   // A4
+            // Bar 3
+            [523.25, 8.5, 0.75],  // C5
+            [587.33, 9.5, 0.9],   // D5
+            [659.25, 10.5, 0.7],  // E5
+            [783.99, 11.25, 0.75],// G5
+            // Bar 4 smooth resolve
+            [659.25, 12.5, 1.0],  // E5
+            [523.25, 13.75, 0.75],// C5
+            [440.0, 14.5, 1.6],   // A4 resolve
           ];
-          for (const [freq, start, dur] of defeatNotes) {
-            scheduleTone(freq, start, dur, 'sawtooth', 0.32);
-            scheduleTone(freq / 2, start, dur, 'triangle', 0.34);
+          for (const [freq, startBeat, durBeats] of rapHook) {
+            scheduleHookNote(freq, startBeat * beat, durBeats * beat, 0.16);
           }
+
+          // Soft final chill chord tail
+          scheduleChord([220.0, 261.63, 329.63, 440.0], 16 * beat, 1.8 * beat, 0.085);
+          scheduleKick(16 * beat, 0.58);
+          schedule808(55.0, 16 * beat, 1.6 * beat, 0.34);
+
           victorySongNodesRef.current = createdNodes;
           setIsVictorySongPlaying(true);
           victorySongTimerRef.current = window.setTimeout(() => {
             setIsVictorySongPlaying(false);
             victorySongNodesRef.current = [];
             victorySongTimerRef.current = null;
-          }, 2500);
+          }, Math.round(18.2 * beat * 1000));
+        } else {
+          // 2-bar Mellow Chill Rap Outro on Defeat
+          scheduleChord([220.0, 261.63, 329.63, 392.0], 0, 3.8 * beat, 0.085);
+          scheduleChord([174.61, 220.0, 261.63, 329.63], 4 * beat, 3.8 * beat, 0.08);
+          schedule808(55.0, 0, 3.6 * beat, 0.34);
+          schedule808(43.65, 4 * beat, 3.6 * beat, 0.3);
+          scheduleKick(0, 0.55);
+          scheduleSnare(1 * beat, 0.2);
+          scheduleKick(2.5 * beat, 0.45);
+          scheduleSnare(3 * beat, 0.2);
+          scheduleKick(4 * beat, 0.5);
+          scheduleSnare(5 * beat, 0.18);
+          scheduleHookNote(523.25, 0.5 * beat, 1.1 * beat, 0.13);
+          scheduleHookNote(440.0, 2.0 * beat, 1.4 * beat, 0.13);
+          scheduleHookNote(392.0, 4.5 * beat, 1.2 * beat, 0.12);
+          scheduleHookNote(329.63, 6.0 * beat, 1.8 * beat, 0.12);
+
+          victorySongNodesRef.current = createdNodes;
+          setIsVictorySongPlaying(true);
+          victorySongTimerRef.current = window.setTimeout(() => {
+            setIsVictorySongPlaying(false);
+            victorySongNodesRef.current = [];
+            victorySongTimerRef.current = null;
+          }, Math.round(8.2 * beat * 1000));
         }
       } catch {
         setIsVictorySongPlaying(false);
@@ -1551,21 +1692,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       stopVictorySong();
     };
   }, [stopVictorySong]);
-
-  // Fire CRT-style glow pulse whenever either player's consecutive hit combo increments
-  useEffect(() => {
-    if (hud.p1Combo > prevP1ComboRef.current && hud.p1Combo > 0) {
-      setP1ComboGlowTick((tick) => tick + 1);
-    }
-    prevP1ComboRef.current = hud.p1Combo;
-  }, [hud.p1Combo]);
-
-  useEffect(() => {
-    if (hud.p2Combo > prevP2ComboRef.current && hud.p2Combo > 0) {
-      setP2ComboGlowTick((tick) => tick + 1);
-    }
-    prevP2ComboRef.current = hud.p2Combo;
-  }, [hud.p2Combo]);
 
   const spawnSparks = (x: number, y: number, color: string, count = 10, speed = 5) => {
     for (let i = 0; i < count; i++) {
@@ -1632,7 +1758,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       timerRef.current = 99;
       roundRef.current = roundNum;
       hitStopRef.current = 0;
-      shakeRef.current = 0;
       superFlashRef.current = 0;
       phaseTimerRef.current = 80; // ~1.3s intro
       matchStateRef.current = 'ROUND_INTRO';
@@ -1667,34 +1792,60 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         lock?: (o: string) => Promise<void>;
       };
       if (orientation && typeof orientation.lock === 'function') {
-        await orientation.lock('landscape');
-        setRotateHintMsg('');
-        return true;
+        try {
+          await orientation.lock('landscape');
+          return true;
+        } catch {
+          await orientation.lock('landscape-primary');
+          return true;
+        }
+      }
+      const legacyScreen = screen as unknown as {
+        lockOrientation?: (o: string | string[]) => boolean;
+        mozLockOrientation?: (o: string | string[]) => boolean;
+        msLockOrientation?: (o: string | string[]) => boolean;
+      };
+      const legacyLock =
+        legacyScreen.lockOrientation ||
+        legacyScreen.mozLockOrientation ||
+        legacyScreen.msLockOrientation;
+      if (typeof legacyLock === 'function') {
+        const locked = legacyLock.call(screen, 'landscape');
+        if (locked) return true;
       }
     } catch {
-      // iOS Safari or OS rotation lock may reject programmatic lock
+      // iOS Safari, iPadOS, or locked Android orientation falls back seamlessly to CSS auto-landscape
     }
-    setRotateHintMsg('Turn your phone sideways or unlock auto-rotate to play in widescreen.');
     return false;
   }, []);
 
   const enterFullscreen = useCallback(
-    async (autoRotatePhone = true) => {
+    async (autoRotateMobile = true) => {
       setIsFullscreen(true);
-      setDismissRotatePrompt(false);
-      setRotateHintMsg('');
+      setPreferPortraitMode(false);
 
+      const docEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
       const el = cabinetRef.current as
-        | (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void })
+        | (HTMLDivElement & {
+            webkitRequestFullscreen?: () => Promise<void> | void;
+          })
         | null;
 
-      if (el) {
+      // Request fullscreen on documentElement so :not(:root):fullscreen UA !important rules never block CSS auto-landscape rotation
+      const target = docEl || el;
+      if (target) {
         try {
-          if (typeof el.requestFullscreen === 'function') {
-            await el.requestFullscreen();
+          if (typeof target.requestFullscreen === 'function') {
+            try {
+              await target.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+            } catch {
+              await target.requestFullscreen();
+            }
             nativeFsEnteredRef.current = true;
-          } else if (typeof el.webkitRequestFullscreen === 'function') {
-            await el.webkitRequestFullscreen();
+          } else if (typeof target.webkitRequestFullscreen === 'function') {
+            await target.webkitRequestFullscreen();
             nativeFsEnteredRef.current = true;
           }
         } catch {
@@ -1703,7 +1854,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         }
       }
 
-      if (autoRotatePhone && (isPhoneViewport || isMobileOrTablet)) {
+      if (autoRotateMobile && (isPhoneViewport || isMobileOrTablet || detectMobileOrTablet())) {
         await attemptLandscapeLock();
       }
     },
@@ -1714,7 +1865,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     clearTouchInputs();
     setTouchCursors([]);
     setIsFullscreen(false);
-    setRotateHintMsg('');
+    setPreferPortraitMode(false);
     nativeFsEnteredRef.current = false;
 
     try {
@@ -1749,9 +1900,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       setIsPortrait(h > w);
       setIsPhoneViewport(Math.min(w, h) < 768);
       setIsMobileOrTablet(detectMobileOrTablet());
-      if (w > h) {
-        setRotateHintMsg('');
-      }
     };
 
     const handleFullscreenChange = () => {
@@ -2229,7 +2377,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         fighter.actionDuration = 34;
         fighter.hasHitCurrentAttack = false;
         superFlashRef.current = 18;
-        shakeRef.current = 8;
         playSfx('super');
         spawnCallout(fighter.preset.specialName + '!', fighter.x, fighter.y - 130, fighter.preset.accent);
         projectilesRef.current.push({
@@ -2327,7 +2474,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       }
 
       hitStopRef.current = isHeavy ? 6 : attacker.comboCount >= 3 ? 4 : 3;
-      shakeRef.current = isHeavy ? 9 : attacker.comboCount >= 4 ? 7 : 4;
       playSfx(isHeavy ? 'heavyHit' : 'hit');
       spawnSparks(hitX, hitY, isHeavy ? '#f59e0b' : '#f8fafc', isHeavy ? 16 : 10, isHeavy ? 6.5 : 4.5);
 
@@ -2393,7 +2539,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       }
 
       playSfx('ko');
-      shakeRef.current = 12;
 
       const isMatchOver = p1WinsRef.current >= 2 || p2WinsRef.current >= 2 || roundRef.current >= 3;
       if (isMatchOver) {
@@ -4335,13 +4480,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     const renderArena = (ctx: CanvasRenderingContext2D) => {
       ctx.save();
 
-      // Screen shake
-      if (shakeRef.current > 0) {
-        const sx = (Math.random() - 0.5) * shakeRef.current;
-        const sy = (Math.random() - 0.5) * shakeRef.current;
-        ctx.translate(sx, sy);
-      }
-
       // Render Selected Arena Stage
       if (arenaRef.current === 'cny_festival') {
         drawChineseNewYearArena(ctx);
@@ -4532,8 +4670,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     const tick = (timestamp: number) => {
       frameCount += 1;
 
-      if (shakeRef.current > 0) shakeRef.current *= 0.85;
-      if (shakeRef.current < 0.3) shakeRef.current = 0;
       if (superFlashRef.current > 0) superFlashRef.current -= 1;
 
       if (matchStateRef.current === 'ROUND_INTRO') {
@@ -4552,8 +4688,32 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         }
       } else if (matchStateRef.current === 'ROUND_OVER') {
         phaseTimerRef.current -= 1;
-        p1Ref.current.animTick += 1;
-        p2Ref.current.animTick += 1;
+        const settleFighter = (f: FighterRuntime) => {
+          f.animTick += 1;
+          if (f.displayHp > f.hp) {
+            f.displayHp = Math.max(f.hp, f.displayHp - 1.4);
+          }
+          if (f.y < GROUND_Y || f.vy !== 0) {
+            f.vy += GRAVITY;
+            f.y += f.vy;
+            if (f.y >= GROUND_Y) {
+              f.y = GROUND_Y;
+              f.vy = 0;
+              if (f.action === 'jump') {
+                f.action = f.hp <= 0 ? 'ko' : 'idle';
+              }
+            }
+          }
+          if (Math.abs(f.vx) > 0.1) {
+            f.x = Math.max(46, Math.min(STAGE_W - 46, f.x + f.vx));
+            f.vx *= f.y >= GROUND_Y ? 0.72 : 0.94;
+          } else {
+            f.vx = 0;
+          }
+        };
+        settleFighter(p1Ref.current);
+        settleFighter(p2Ref.current);
+        projectilesRef.current = [];
         if (phaseTimerRef.current <= 0) {
           startRound(roundRef.current + 1, true);
         }
@@ -4705,6 +4865,33 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             finishRound('P2', p2Ref.current.hp === MAX_HP ? 'PERFECT K.O.!' : 'K.O.!');
           }
         }
+      } else if (matchStateRef.current === 'MATCH_OVER') {
+        const settleFighter = (f: FighterRuntime) => {
+          f.animTick += 1;
+          if (f.displayHp > f.hp) {
+            f.displayHp = Math.max(f.hp, f.displayHp - 1.4);
+          }
+          if (f.y < GROUND_Y || f.vy !== 0) {
+            f.vy += GRAVITY;
+            f.y += f.vy;
+            if (f.y >= GROUND_Y) {
+              f.y = GROUND_Y;
+              f.vy = 0;
+              if (f.action === 'jump') {
+                f.action = f.hp <= 0 ? 'ko' : 'idle';
+              }
+            }
+          }
+          if (Math.abs(f.vx) > 0.1) {
+            f.x = Math.max(46, Math.min(STAGE_W - 46, f.x + f.vx));
+            f.vx *= f.y >= GROUND_Y ? 0.72 : 0.94;
+          } else {
+            f.vx = 0;
+          }
+        };
+        settleFighter(p1Ref.current);
+        settleFighter(p2Ref.current);
+        projectilesRef.current = [];
       } else if (matchStateRef.current === 'TITLE_MENU') {
         p1Ref.current.preset = FIGHTERS[p1Choice];
         p2Ref.current.preset = FIGHTERS[p2Choice];
@@ -4847,6 +5034,10 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     []
   );
 
+  const isTabletOrPhone = isMobileOrTablet || isPhoneViewport;
+  const isCssAutoLandscape = isFullscreen && isPortrait && isTabletOrPhone && !preferPortraitMode;
+  const isEffectiveLandscape = isFullscreen && (!isPortrait || isCssAutoLandscape);
+
   // Visual touch cursor tracker exclusively for Android, iOS & Tablet users (never active on computer)
   const syncTouchCursors = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
@@ -4859,13 +5050,13 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         const t = e.touches[i];
         points.push({
           id: t.identifier,
-          x: t.clientX - rect.left,
-          y: t.clientY - rect.top,
+          x: isCssAutoLandscape ? t.clientY - rect.top : t.clientX - rect.left,
+          y: isCssAutoLandscape ? rect.right - t.clientX : t.clientY - rect.top,
         });
       }
       setTouchCursors(points);
     },
-    [isMobileOrTablet, touchPrefs.showCursor]
+    [isMobileOrTablet, touchPrefs.showCursor, isCssAutoLandscape]
   );
 
   const fireTouchAttack = useCallback(
@@ -4884,8 +5075,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const activeLeaderboard = leaderboardScope === 'global' ? globalLeaderboard : leaderboard;
   const isActiveCombat =
     matchState === 'FIGHTING' || matchState === 'ROUND_INTRO' || matchState === 'ROUND_OVER';
-  const showRotateOverlay =
-    isFullscreen && isPortrait && isPhoneViewport && !dismissRotatePrompt;
 
   // Responsive touch pad sizing for Android, iOS & Tablet
   const joystickScale =
@@ -4919,7 +5108,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     <div className="space-y-6">
       {/* Top Reference 2-Column Hero Row: Live Arena Stage (Left) + Top Fighters Leaderboard (Right) */}
       <div className={isFullscreen ? '' : 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch'}>
-        {/* Arcade Cabinet Container (Transitions smoothly to Fullscreen Theater on Start Fight) */}
+        {/* Arcade Cabinet Container (Transitions smoothly to Fullscreen Theater + Auto-Landscape on Phone/Tablet) */}
         <div
           id="street-fighter-cabinet"
           ref={cabinetRef}
@@ -4927,9 +5116,23 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           onTouchMove={isMobileOrTablet ? syncTouchCursors : undefined}
           onTouchEnd={isMobileOrTablet ? syncTouchCursors : undefined}
           onTouchCancel={isMobileOrTablet ? () => setTouchCursors([]) : undefined}
+          style={
+            isCssAutoLandscape
+              ? {
+                  width: '100dvh',
+                  height: '100vw',
+                  top: '50%',
+                  left: '50%',
+                  transform: 'translate(-50%, -50%) rotate(90deg)',
+                  transformOrigin: 'center center',
+                }
+              : undefined
+          }
           className={
             isFullscreen
-              ? 'sf-fullscreen fixed inset-0 z-[100] w-screen h-[100dvh] bg-black flex flex-col justify-between overflow-hidden touch-none select-none'
+              ? isCssAutoLandscape
+                ? 'sf-fullscreen fixed z-[9999] bg-black flex flex-col justify-between overflow-hidden touch-none select-none'
+                : 'sf-fullscreen fixed inset-0 z-[9999] w-screen h-[100dvh] bg-black flex flex-col justify-between overflow-hidden touch-none select-none'
               : 'lg:col-span-8 relative w-full rounded-[24px] bg-[#181920] border border-[#272834] overflow-hidden shadow-[0_18px_50px_rgba(0,0,0,0.55)] flex flex-col'
           }
         >
@@ -5059,7 +5262,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     </>
                   )}
                 </button>
-                {isMobileOrTablet && isFullscreen && !isPortrait && (
+                {isMobileOrTablet && isEffectiveLandscape && (
                   <button
                     type="button"
                     onClick={() => setShowTouchOverlay((prev) => !prev)}
@@ -5070,6 +5273,26 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     aria-label={showTouchOverlay ? 'Hide touch controls' : 'Show touch controls'}
                   >
                     <Gamepad2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {isTabletOrPhone && isFullscreen && isPortrait && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (preferPortraitMode) {
+                        setPreferPortraitMode(false);
+                        void attemptLandscapeLock();
+                      } else {
+                        setPreferPortraitMode(true);
+                      }
+                    }}
+                    className={`p-1.5 rounded hover:bg-zinc-800 transition-colors cursor-pointer ${
+                      isCssAutoLandscape ? 'text-amber-400' : 'text-zinc-400 hover:text-white'
+                    }`}
+                    title={isCssAutoLandscape ? 'Switch to Portrait View' : 'Rotate to Landscape'}
+                    aria-label={isCssAutoLandscape ? 'Switch to Portrait View' : 'Rotate to Landscape'}
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
                   </button>
                 )}
                 <button
@@ -5177,7 +5400,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         <div
           className={
             isFullscreen
-              ? isPortrait
+              ? !isEffectiveLandscape
                 ? 'sf-stage-screen relative w-full aspect-[16/10] sm:aspect-[2/1] bg-black select-none overflow-hidden shrink-0 my-auto'
                 : 'sf-stage-screen relative flex-1 min-h-0 w-full bg-black select-none overflow-hidden flex items-center justify-center'
               : matchState === 'MATCH_OVER'
@@ -5187,113 +5410,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         >
           <canvas
             ref={canvasRef}
-            className={
-              isFullscreen && !isPortrait
-                ? 'max-w-full max-h-full w-auto h-full aspect-[2/1] object-contain block'
-                : 'w-full h-full object-contain block'
-            }
+            className="w-full h-full object-contain block"
           />
 
-          {/* Persistent CRT-Style 'Combo Counter' Overlay with Shockwave Ring, Sparks & Drain Timer */}
-          <div
-            id="street-clash-combo-overlay"
-            className="pointer-events-none absolute inset-x-0 top-2.5 px-3 sm:px-4 flex items-start justify-between gap-2 z-20"
-            aria-live="polite"
-          >
-            {/* Player 1 Persistent CRT Combo Counter */}
-            <div className="relative inline-flex items-center">
-              {hud.p1Combo > 0 && (
-                <span
-                  key={`p1-ring-${p1ComboGlowTick}`}
-                  className={`animate-combo-ring-burst pointer-events-none absolute -inset-1 rounded-xl border-2 ${
-                    hud.p1Combo >= 5
-                      ? 'border-[#f45577]'
-                      : hud.p1Combo >= 2
-                      ? 'border-[#fbbf24]'
-                      : 'border-[#38bdf8]'
-                  }`}
-                  aria-hidden="true"
-                />
-              )}
-              {hud.p1Combo >= 2 && (
-                <div key={`p1-sparks-${p1ComboGlowTick}`} className="pointer-events-none absolute inset-0" aria-hidden="true">
-                  <span
-                    className="animate-combo-spark absolute left-1 top-0 w-1.5 h-1.5 rounded-full bg-[#38bdf8] shadow-[0_0_8px_#38bdf8]"
-                    style={{ ['--spark-x' as string]: '-16px', ['--spark-y' as string]: '-14px' }}
-                  />
-                  <span
-                    className="animate-combo-spark absolute right-1 top-0 w-1.5 h-1.5 rounded-full bg-[#f45577] shadow-[0_0_8px_#f45577]"
-                    style={{ ['--spark-x' as string]: '18px', ['--spark-y' as string]: '-15px' }}
-                  />
-                  <span
-                    className="animate-combo-spark absolute left-2 bottom-0 w-1.5 h-1.5 rounded-full bg-[#fbbf24] shadow-[0_0_8px_#fbbf24]"
-                    style={{ ['--spark-x' as string]: '-14px', ['--spark-y' as string]: '14px' }}
-                  />
-                  <span
-                    className="animate-combo-spark absolute right-2 bottom-0 w-1.5 h-1.5 rounded-full bg-[#fbbf24] shadow-[0_0_8px_#fbbf24]"
-                    style={{ ['--spark-x' as string]: '16px', ['--spark-y' as string]: '13px' }}
-                  />
-                </div>
-              )}
-
-              <div
-                key={`p1-crt-combo-${p1ComboGlowTick}`}
-                className={`crt-combo-badge inline-flex items-center gap-2 px-3 py-1 rounded-xl border backdrop-blur-md tabular-nums ${
-                  hud.p1Combo > 0 ? 'animate-crt-combo-glow' : ''
-                } ${
-                  hud.p1Combo >= 5
-                    ? 'bg-[#2a0c18]/92 border-[#f45577] text-white'
-                    : hud.p1Combo >= 2
-                    ? 'bg-[#1c1324]/92 border-[#fbbf24]/90 text-white'
-                    : hud.p1Combo === 1
-                    ? 'bg-[#0e1b2a]/90 border-[#38bdf8]/85 text-sky-100'
-                    : 'bg-[#131316]/75 border-[#2b2d3b] text-[#9b9ca8]'
-                }`}
-              >
-                <span className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-[#9ca3b8]">
-                  Combo
-                </span>
-                <span
-                  className={`font-mono font-extrabold leading-none ${
-                    hud.p1Combo > 0
-                      ? 'animate-combo-number-slam text-lg sm:text-xl text-white crt-phosphor-text'
-                      : 'text-sm text-[#c2c4d0]'
-                  }`}
-                >
-                  {String(hud.p1Combo).padStart(2, '0')}x
-                </span>
-                {hud.p1Combo >= 2 && (
-                  <span
-                    className={`text-[10px] font-mono font-extrabold uppercase tracking-wider ${
-                      hud.p1Combo >= 5 ? 'text-[#ff7d99]' : 'text-[#fde047]'
-                    }`}
-                  >
-                    {hud.p1Combo >= 5
-                      ? 'OVERDRIVE!'
-                      : hud.p1Combo === 4
-                      ? 'ULTRA!'
-                      : hud.p1Combo === 3
-                      ? 'TRIPLE!'
-                      : 'DOUBLE!'}
-                  </span>
-                )}
-                {hud.p1Combo > 0 && (
-                  <span
-                    key={`p1-drain-${p1ComboGlowTick}`}
-                    className={`animate-combo-timer-drain absolute inset-x-0 bottom-0 h-[2.5px] ${
-                      hud.p1Combo >= 5
-                        ? 'bg-gradient-to-r from-[#f45577] to-[#fde047]'
-                        : hud.p1Combo >= 2
-                        ? 'bg-gradient-to-r from-[#fbbf24] to-[#f45577]'
-                        : 'bg-[#38bdf8]'
-                    }`}
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* On-Stage Quick Pause Pill During Active Match */}
-            {(matchState === 'FIGHTING' || matchState === 'PAUSED') && (
+          {/* On-Stage Quick Pause Pill During Active Match */}
+          {(matchState === 'FIGHTING' || matchState === 'PAUSED') && (
+            <div className="pointer-events-none absolute inset-x-0 top-2.5 flex items-start justify-center z-20">
               <button
                 type="button"
                 onClick={togglePause}
@@ -5312,60 +5434,15 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   </>
                 )}
               </button>
-            )}
+            </div>
+          )}
 
-            {/* Player 2 / CPU CRT Combo Counter (Appears when P2 / CPU Chains Hits) */}
-            {hud.p2Combo > 0 && (
-              <div className="relative inline-flex items-center">
-                <span
-                  key={`p2-ring-${p2ComboGlowTick}`}
-                  className={`animate-combo-ring-burst pointer-events-none absolute -inset-1 rounded-xl border-2 ${
-                    hud.p2Combo >= 5
-                      ? 'border-[#f45577]'
-                      : hud.p2Combo >= 2
-                      ? 'border-[#fbbf24]'
-                      : 'border-[#7c4dff]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <div
-                  key={`p2-crt-combo-${p2ComboGlowTick}`}
-                  className={`crt-combo-badge animate-crt-combo-glow inline-flex items-center gap-2 px-3 py-1 rounded-xl border backdrop-blur-md tabular-nums ${
-                    hud.p2Combo >= 5
-                      ? 'bg-[#2a0c18]/92 border-[#f45577] text-white'
-                      : hud.p2Combo >= 2
-                      ? 'bg-[#1c1324]/92 border-[#fbbf24]/90 text-white'
-                      : 'bg-[#171822]/90 border-[#7c4dff]/85 text-white'
-                  }`}
-                >
-                  {hud.p2Combo >= 2 && (
-                    <span className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-[#fde047]">
-                      {hud.p2Combo >= 5
-                        ? 'OVERDRIVE!'
-                        : hud.p2Combo === 4
-                        ? 'ULTRA!'
-                        : hud.p2Combo === 3
-                        ? 'TRIPLE!'
-                        : 'DOUBLE!'}
-                    </span>
-                  )}
-                  <span className="animate-combo-number-slam font-mono font-extrabold text-lg sm:text-xl leading-none text-white crt-phosphor-text">
-                    {String(hud.p2Combo).padStart(2, '0')}x
-                  </span>
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-[#9ca3b8]">
-                    {mode === 'cpu' ? 'CPU' : 'P2'}
-                  </span>
-                  <span
-                    key={`p2-drain-${p2ComboGlowTick}`}
-                    className={`animate-combo-timer-drain absolute inset-x-0 bottom-0 h-[2.5px] ${
-                      hud.p2Combo >= 5
-                        ? 'bg-gradient-to-r from-[#f45577] to-[#fde047]'
-                        : 'bg-gradient-to-r from-[#7c4dff] to-[#fbbf24]'
-                    }`}
-                  />
-                </div>
-              </div>
-            )}
+          {/* Small Bottom-Right Signature */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute bottom-1.5 right-3 z-10 font-signature text-lg sm:text-xl leading-none text-white/75 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+          >
+            Aman
           </div>
 
           {/* Ultra-Compact & Transparent Hero Card on Inline Title Menu */}
@@ -5420,7 +5497,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           )}
 
           {/* Fullscreen Landscape Semi-Transparent Touch Arcade Overlay (Android, iOS & Tablet ONLY) */}
-          {isMobileOrTablet && isFullscreen && !isPortrait && isActiveCombat && showTouchOverlay && (
+          {isMobileOrTablet && isEffectiveLandscape && isActiveCombat && showTouchOverlay && (
             <div
               className={`absolute inset-x-0 bottom-0 p-3 sm:p-5 flex items-end justify-between pointer-events-none z-20 ${
                 mode === 'cpu' && touchPrefs.swapSides ? 'flex-row-reverse' : 'flex-row'
@@ -5434,6 +5511,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       size={Math.round((isPhoneViewport ? 104 : 124) * joystickScale)}
                       label="MOVE"
                       accentClass="border-zinc-500/80"
+                      rotated90={isCssAutoLandscape}
                       onDirectionChange={(dirs) => handleJoystick(1, dirs)}
                     />
                     <button
@@ -5526,6 +5604,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       size={isPhoneViewport ? 84 : 96}
                       label="P1"
                       accentClass="border-sky-400/70"
+                      rotated90={isCssAutoLandscape}
                       onDirectionChange={(dirs) => handleJoystick(1, dirs)}
                     />
                     <div className="grid grid-cols-2 gap-1.5">
@@ -5630,6 +5709,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       size={isPhoneViewport ? 84 : 96}
                       label="P2"
                       accentClass="border-amber-400/70"
+                      rotated90={isCssAutoLandscape}
                       onDirectionChange={(dirs) => handleJoystick(2, dirs)}
                     />
                   </div>
@@ -6133,14 +6213,17 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
 
         {/* Inline Match Setup moved below Top Hero Row to match Reference Dashboard Layout */}
 
-        {/* Fullscreen Portrait Handheld Controller Deck (Android, iOS & Tablet ONLY) */}
-        {isMobileOrTablet && isFullscreen && isPortrait && (
+        {/* Fullscreen Portrait Handheld Controller Deck (only shown if player manually exits auto-landscape) */}
+        {isMobileOrTablet && isFullscreen && !isEffectiveLandscape && (
           <div className="px-4 py-4 pb-6 bg-zinc-950 border-t border-zinc-900 shrink-0 space-y-3">
             <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
               <span>Handheld Touch Deck</span>
               <button
                 type="button"
-                onClick={() => void attemptLandscapeLock()}
+                onClick={() => {
+                  setPreferPortraitMode(false);
+                  void attemptLandscapeLock();
+                }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-amber-300 cursor-pointer"
               >
                 <RotateCw className="w-3 h-3" />
@@ -6221,53 +6304,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   KICK
                 </button>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Phone Screen Rotation Prompt Overlay (Fullscreen Portrait on Phone) */}
-        {showRotateOverlay && (
-          <div className="absolute inset-0 z-50 bg-black/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center space-y-5">
-            <div className="w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-700 flex items-center justify-center relative">
-              <Smartphone className="w-8 h-8 text-white -rotate-90 transition-transform duration-500" />
-              <RotateCw className="w-4 h-4 text-amber-400 absolute -top-1.5 -right-1.5" />
-            </div>
-
-            <div className="space-y-1.5 max-w-xs">
-              <h4 className="text-lg font-bold text-white tracking-tight">
-                Rotate Phone to Landscape
-              </h4>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Turn your phone sideways for the full-screen 1v1 fighting arena with dual-thumb arcade controls.
-              </p>
-              {rotateHintMsg && (
-                <p className="text-[11px] font-mono text-amber-300 pt-1">{rotateHintMsg}</p>
-              )}
-            </div>
-
-            <div className="flex flex-col w-full max-w-[240px] gap-2.5">
-              <button
-                type="button"
-                onClick={() => void attemptLandscapeLock()}
-                className="min-h-[44px] px-4 py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <RotateCw className="w-4 h-4" />
-                <span>Auto-Rotate Landscape</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDismissRotatePrompt(true)}
-                className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono text-xs cursor-pointer"
-              >
-                Play in Portrait Mode
-              </button>
-              <button
-                type="button"
-                onClick={() => void exitFullscreen()}
-                className="min-h-[40px] px-4 py-2 text-zinc-400 hover:text-white font-mono text-xs cursor-pointer"
-              >
-                Exit Fullscreen
-              </button>
             </div>
           </div>
         )}

@@ -714,8 +714,14 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
                     startGame();
                   } else {
                     setActiveTab('fighter');
-                    const btn = document.getElementById('start-street-fighter-btn');
-                    btn?.click();
+                    const existingBtn = document.getElementById('start-street-fighter-btn');
+                    if (existingBtn) {
+                      existingBtn.click();
+                    } else {
+                      window.setTimeout(() => {
+                        document.getElementById('start-street-fighter-btn')?.click();
+                      }, 60);
+                    }
                   }
                 }}
                 className="min-h-[40px] pl-1.5 pr-4 py-1.5 rounded-full bg-[#1f1e2e] hover:bg-[#2a2740] border border-[#7c4dff]/40 text-white text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
