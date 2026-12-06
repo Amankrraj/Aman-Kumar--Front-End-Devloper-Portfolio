@@ -32,6 +32,9 @@ import {
   LogIn,
   LogOut,
   Sparkles,
+  Crown,
+  BadgeCheck,
+  Music,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
@@ -87,6 +90,10 @@ interface ArenaPreset {
   name: 'Chinese New Year' | 'Mahabharata Kurukshetra' | 'Neon Rooftop Dojo';
   shortName: string;
   subtitle: string;
+  headline: string;
+  hostName: string;
+  stageTag: string;
+  metaText: string;
   swatch: string;
 }
 
@@ -168,6 +175,16 @@ interface FloatingCallout {
   maxLife: number;
 }
 
+interface ComboWave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 const STAGE_W = 760;
 const STAGE_H = 380;
 const GROUND_Y = 326;
@@ -183,6 +200,10 @@ const ARENAS: ArenaPreset[] = [
     name: 'Chinese New Year',
     shortName: 'Chinese New Year',
     subtitle: 'Flying Dragons, Lanterns & Fireworks',
+    headline: 'Chinese New Year — Flying Dragons, Lanterns & Fireworks',
+    hostName: 'Ryo',
+    stageTag: 'Festival',
+    metaText: 'Stage 01 · Dragon Courtyard',
     swatch: 'from-red-600 via-amber-500 to-rose-900',
   },
   {
@@ -190,6 +211,10 @@ const ARENAS: ArenaPreset[] = [
     name: 'Mahabharata Kurukshetra',
     shortName: 'Mahabharata',
     subtitle: 'Dueling Soldiers, Chariots & Embers',
+    headline: 'Mahabharata Kurukshetra — Dueling Soldiers & Chariots',
+    hostName: 'Kai',
+    stageTag: 'Warfield',
+    metaText: 'Stage 02 · Burning Battlefield',
     swatch: 'from-orange-500 via-amber-600 to-red-950',
   },
   {
@@ -197,6 +222,10 @@ const ARENAS: ArenaPreset[] = [
     name: 'Neon Rooftop Dojo',
     shortName: 'Neon Dojo',
     subtitle: 'Midnight Skyline & Cyber Lanterns',
+    headline: 'Neon Rooftop Dojo — Midnight Skyline & Cyber Lanterns',
+    hostName: 'Sora',
+    stageTag: 'Cyber Dojo',
+    metaText: 'Stage 03 · Midnight Rooftop',
     swatch: 'from-indigo-500 via-slate-700 to-slate-950',
   },
 ];
@@ -288,45 +317,242 @@ const FIGHTERS: FighterPreset[] = [
   },
 ];
 
-type CharacterSoundbiteEvent = 'special' | 'super' | 'victory';
+// Close-up expressive Character Face Logo SVG matching each fighter's in-game look
+const FighterFaceLogo: React.FC<{ fighter: string; className?: string }> = ({
+  fighter,
+  className = 'w-14 h-14',
+}) => {
+  const key = fighter.toUpperCase();
+  const isThor = key.includes('THOR');
+  const isKai = key.includes('KAI');
+  const isSora = key.includes('SORA');
 
-interface CharacterVoiceProfile {
-  pitch: number;
-  rate: number;
-  special: string[];
-  super: string[];
-  victory: string[];
-}
+  const bgGradient = isThor
+    ? 'from-[#232046] via-[#342a6b] to-[#0f172a]'
+    : isKai
+    ? 'from-[#4a1c0c] via-[#7c2d12] to-[#1c110a]'
+    : isSora
+    ? 'from-[#062e24] via-[#0f3d33] to-[#090d16]'
+    : 'from-[#4c1222] via-[#7f1d32] to-[#18121c]';
 
-const CHARACTER_SOUNDBITES: Record<FighterArchetype, CharacterVoiceProfile> = {
-  karate: {
-    pitch: 0.95,
-    rate: 1.22,
-    special: ['Hadou Wave!', 'Feel my focus!', 'Strike true!'],
-    super: ['Ultimate Hadou Wave!', 'Full spirit!'],
-    victory: ['The path of the warrior prevails!', 'Victory through discipline!', 'Ryo wins!'],
-  },
-  thunder: {
-    pitch: 0.72,
-    rate: 1.08,
-    special: ['Mjolnir Storm!', 'Feel the thunder!', 'Lightning strikes!'],
-    super: ['Wrath of the Storm God!', 'Unleash the storm!'],
-    victory: ['By the power of thunder, I triumph!', 'None can withstand the storm!', 'Thor claims victory!'],
-  },
-  warrior: {
-    pitch: 0.82,
-    rate: 1.12,
-    special: ['Surya Chakra!', 'Blaze of the sun!', 'Golden strike!'],
-    super: ['Supreme Surya Chakra!', 'Solar fury!'],
-    victory: ['Honor and steel prevail!', 'The golden warrior stands victorious!', 'Kai wins the battle!'],
-  },
-  shinobi: {
-    pitch: 1.24,
-    rate: 1.28,
-    special: ['Tempest Shuriken!', 'Like the wind!', 'Shadow strike!'],
-    super: ['Phantom Tempest!', 'Too fast to see!'],
-    victory: ['Swift as a shadow!', 'Victory in silence!', 'Sora wins!'],
-  },
+  return (
+    <div
+      className={`relative rounded-2xl overflow-hidden bg-gradient-to-br ${bgGradient} flex items-center justify-center shrink-0 select-none ${className}`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 80 80" className="w-full h-full block">
+        {/* Subtle radial halo behind character face */}
+        <circle
+          cx="40"
+          cy="44"
+          r="34"
+          fill={
+            isThor
+              ? 'rgba(56,189,248,0.18)'
+              : isKai
+              ? 'rgba(251,191,36,0.2)'
+              : isSora
+              ? 'rgba(52,211,153,0.18)'
+              : 'rgba(244,85,119,0.2)'
+          }
+        />
+
+        {isThor ? (
+          /* THOR: Big Winged Silver Asgardian Helmet + Golden Beard + Glowing Cyan Eyes */
+          <g transform="translate(0, 2)">
+            {/* Golden Viking mane behind helmet */}
+            <path d="M13 38 Q9 58 17 72 L28 65 L26 42 Z" fill="#eab308" />
+            <path d="M67 38 Q71 58 63 72 L52 65 L54 42 Z" fill="#eab308" />
+            {/* Neck & broad collar */}
+            <path d="M22 65 Q40 76 58 65 L64 78 L16 78 Z" fill="#334155" />
+            <path d="M24 66 L40 73 L56 66 L52 78 L28 78 Z" fill="#dc2626" />
+            {/* Face base (larger close-up) */}
+            <ellipse cx="40" cy="45" rx="22" ry="24" fill="#f2c7a5" />
+            {/* Sculpted golden Viking beard */}
+            <path
+              d="M19 47 Q22 67 40 71 Q58 67 61 47 L55 51 Q48 56 40 56 Q32 56 25 51 Z"
+              fill="#ca8a04"
+            />
+            <path d="M29 56 Q40 61 51 56 L47 64 Q40 67 33 64 Z" fill="#eab308" />
+            {/* Determined mouth */}
+            <path d="M33 56 Q40 54 47 56" stroke="#713f12" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+            {/* Swept Silver Helmet Wings */}
+            <path d="M17 31 L3 10 L17 20 L11 6 L26 24 Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.4" />
+            <path d="M63 31 L77 10 L63 20 L69 6 L54 24 Z" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.4" />
+            {/* Silver Asgardian Helmet Dome */}
+            <path d="M16 36 C16 14 64 14 64 36 Z" fill="#cbd5e1" stroke="#64748b" strokeWidth="1.5" />
+            <path d="M24 22 C33 17 47 17 56 22 L52 32 L28 32 Z" fill="#f8fafc" opacity="0.65" />
+            {/* Brow band & nose guard */}
+            <rect x="15" y="31" width="50" height="7" rx="3" fill="#94a3b8" stroke="#475569" strokeWidth="1.2" />
+            <rect x="37" y="32" width="6" height="16" rx="2.5" fill="#cbd5e1" stroke="#64748b" strokeWidth="1" />
+            {/* Glowing Electric Cyan Thunder Eyes */}
+            <path d="M23 41 L34 43 L32 47 L24 46 Z" fill="#38bdf8" />
+            <path d="M57 41 L46 43 L48 47 L56 46 Z" fill="#38bdf8" />
+            <circle cx="29" cy="44" r="1.8" fill="#ffffff" />
+            <circle cx="51" cy="44" r="1.8" fill="#ffffff" />
+          </g>
+        ) : isKai ? (
+          /* KAI: Big Ornate Golden Royal Mukut Crown + Crimson Tilak + Fierce Warrior Face */
+          <g transform="translate(0, 2)">
+            {/* Dark warrior hair locks */}
+            <path d="M14 38 Q12 58 20 69 L28 60 Z" fill="#09090b" />
+            <path d="M66 38 Q68 58 60 69 L52 60 Z" fill="#09090b" />
+            {/* Golden armor collar */}
+            <path d="M18 65 L40 73 L62 65 L66 78 L14 78 Z" fill="#f59e0b" />
+            <path d="M26 67 L40 74 L54 67 L50 78 L30 78 Z" fill="#b91c1c" />
+            {/* Large warm bronze warrior face */}
+            <ellipse cx="40" cy="47" rx="22" ry="23" fill="#c98a5f" />
+            {/* Dark hair framing forehead */}
+            <path d="M18 40 C18 24 62 24 62 40 L57 34 L23 34 Z" fill="#18181b" />
+            {/* Tall Ornate Golden Royal Mukut Crown */}
+            <path
+              d="M17 34 L21 15 L30 24 L40 5 L50 24 L59 15 L63 34 Z"
+              fill="#f59e0b"
+              stroke="#fef08a"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            />
+            <rect x="17" y="29" width="46" height="6" rx="2.5" fill="#eab308" stroke="#fef08a" strokeWidth="1.2" />
+            {/* Crown ruby & crimson tilak */}
+            <circle cx="40" cy="21" r="3.4" fill="#dc2626" stroke="#fef08a" strokeWidth="1" />
+            <path d="M38.2 35 L41.8 35 L40 43 Z" fill="#dc2626" />
+            {/* Sharp warrior eyebrows & eyes */}
+            <path d="M22 41 L35 44" stroke="#09090b" strokeWidth="3.2" strokeLinecap="round" />
+            <path d="M58 41 L45 44" stroke="#09090b" strokeWidth="3.2" strokeLinecap="round" />
+            <ellipse cx="29" cy="47" rx="4.5" ry="2.8" fill="#ffffff" />
+            <ellipse cx="51" cy="47" rx="4.5" ry="2.8" fill="#ffffff" />
+            <circle cx="30" cy="47" r="2.2" fill="#09090b" />
+            <circle cx="50" cy="47" r="2.2" fill="#09090b" />
+            {/* Fierce warrior mustache/mouth */}
+            <path d="M30 58 Q40 54 50 58" stroke="#18181b" strokeWidth="2.8" fill="none" strokeLinecap="round" />
+            <path d="M34 62 Q40 60 46 62" stroke="#7c2d12" strokeWidth="2" fill="none" strokeLinecap="round" />
+          </g>
+        ) : isSora ? (
+          /* SORA: Big Obsidian Shinobi Hood + Silver Forehead Crest + Glowing Emerald Eyes */
+          <g transform="translate(0, 2)">
+            {/* Shinobi collar */}
+            <path d="M16 66 L40 75 L64 66 L68 78 L12 78 Z" fill="#0f172a" />
+            <path d="M24 68 L40 75 L56 68" stroke="#10b981" strokeWidth="3" fill="none" />
+            {/* Full Ninja Hood Head (large close-up) */}
+            <ellipse cx="40" cy="43" rx="25" ry="27" fill="#0f172a" stroke="#1e293b" strokeWidth="1.5" />
+            {/* Spiky hair tuft peeking on top */}
+            <path d="M22 22 L30 9 L39 18 L48 8 L58 22 Z" fill="#1e293b" />
+            {/* Eye-slit skin band */}
+            <path
+              d="M19 37 Q40 34 61 37 L59 50 Q40 47 21 50 Z"
+              fill="#f5cfb6"
+            />
+            {/* Lower ninja face mask */}
+            <path d="M18 48 Q40 44 62 48 L59 64 Q40 72 21 64 Z" fill="#111827" />
+            <path d="M26 55 L54 55" stroke="#1f2937" strokeWidth="2" strokeLinecap="round" />
+            {/* Metallic Shinobi Forehead Plate */}
+            <rect x="16" y="26" width="48" height="9" rx="3.5" fill="#94a3b8" stroke="#475569" strokeWidth="1.2" />
+            <rect x="31" y="28.5" width="18" height="4" rx="1.8" fill="#10b981" />
+            {/* Glowing Emerald Shinobi Eyes */}
+            <path d="M22 40 L35 42.5 L33 46.5 L23 45 Z" fill="#10b981" />
+            <path d="M58 40 L45 42.5 L47 46.5 L57 45 Z" fill="#10b981" />
+            <circle cx="29" cy="43.5" r="1.9" fill="#d1fae5" />
+            <circle cx="51" cy="43.5" r="1.9" fill="#d1fae5" />
+          </g>
+        ) : (
+          /* RYO: Big Spiky Dark Karate Hair + Bold Crimson Headband + Determined Face */
+          <g transform="translate(0, 2)">
+            {/* Flowing red headband tails behind head */}
+            <path d="M16 32 Q4 35 6 48 Q12 44 19 38 Z" fill="#dc2626" />
+            <path d="M64 32 Q76 35 74 48 Q68 44 61 38 Z" fill="#dc2626" />
+            {/* White karate gi collar */}
+            <path d="M16 66 L40 77 L64 66 L68 78 L12 78 Z" fill="#f8fafc" />
+            <path d="M26 67 L40 77 L54 67" stroke="#cbd5e1" strokeWidth="2.5" fill="none" />
+            {/* Large face base */}
+            <ellipse cx="40" cy="46" rx="22" ry="24" fill="#f3c6a5" />
+            {/* Spiky Shotokan Hair */}
+            <path
+              d="M15 36 L14 20 L25 24 L29 8 L39 19 L49 7 L54 22 L66 17 L65 36 Z"
+              fill="#18181b"
+            />
+            {/* Bold Crimson Hachimaki Headband */}
+            <rect x="16" y="28" width="48" height="8" rx="3" fill="#dc2626" />
+            <rect x="20" y="30" width="40" height="2" rx="1" fill="#f87171" opacity="0.55" />
+            {/* Intense brows & eyes */}
+            <path d="M22 41 L35 44" stroke="#18181b" strokeWidth="3.2" strokeLinecap="round" />
+            <path d="M58 41 L45 44" stroke="#18181b" strokeWidth="3.2" strokeLinecap="round" />
+            <ellipse cx="29" cy="47" rx="4.4" ry="2.8" fill="#ffffff" />
+            <ellipse cx="51" cy="47" rx="4.4" ry="2.8" fill="#ffffff" />
+            <circle cx="30" cy="47" r="2.2" fill="#09090b" />
+            <circle cx="50" cy="47" r="2.2" fill="#09090b" />
+            {/* Sharp jawline nose & battle grin */}
+            <path d="M40 48 L38.5 54 L41.5 54" stroke="#c8926d" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+            <path d="M32 60 Q40 57.5 48 60" stroke="#7c2d12" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// Simple original background-theme emblem for each Battle Arena Stage (no character face)
+const ArenaThemeLogo: React.FC<{ arenaId: ArenaId; className?: string }> = ({
+  arenaId,
+  className = 'w-10 h-10',
+}) => {
+  const bgClass =
+    arenaId === 'cny_festival'
+      ? 'from-[#5a1019] via-[#991b1b] to-[#280812]'
+      : arenaId === 'mahabharata'
+      ? 'from-[#7c2d12] via-[#c2410c] to-[#2a0c09]'
+      : 'from-[#172554] via-[#312e81] to-[#090d16]';
+
+  return (
+    <div
+      className={`relative rounded-xl overflow-hidden bg-gradient-to-br ${bgClass} flex items-center justify-center shrink-0 select-none ${className}`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 48 48" className="w-full h-full block">
+        {arenaId === 'cny_festival' ? (
+          /* Chinese New Year: Minimal Crimson Lantern + Gold Pagoda Accent */
+          <g>
+            <circle cx="24" cy="24" r="17" fill="rgba(251,191,36,0.16)" />
+            <line x1="24" y1="7" x2="24" y2="13" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" />
+            <rect x="18" y="12" width="12" height="3" rx="1.5" fill="#f59e0b" />
+            <ellipse cx="24" cy="24" rx="10.5" ry="9.5" fill="#dc2626" stroke="#fde047" strokeWidth="1.6" />
+            <ellipse cx="24" cy="24" rx="5" ry="9.3" fill="none" stroke="#fca5a5" strokeWidth="1.1" opacity="0.7" />
+            <rect x="19" y="33" width="10" height="2.8" rx="1.2" fill="#f59e0b" />
+            <line x1="24" y1="36" x2="24" y2="41.5" stroke="#fde047" strokeWidth="2" strokeLinecap="round" />
+          </g>
+        ) : arenaId === 'mahabharata' ? (
+          /* Mahabharata Kurukshetra: Blazing Golden Surya Chakra Sun Disc */
+          <g>
+            <circle cx="24" cy="24" r="16" fill="rgba(251,191,36,0.18)" />
+            <circle cx="24" cy="24" r="10.5" fill="none" stroke="#fde047" strokeWidth="2.2" />
+            <circle cx="24" cy="24" r="4.5" fill="#fef08a" />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+              <line
+                key={deg}
+                x1="24"
+                y1="10"
+                x2="24"
+                y2="6.5"
+                stroke="#fde047"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                transform={`rotate(${deg} 24 24)`}
+              />
+            ))}
+          </g>
+        ) : (
+          /* Neon Rooftop Dojo: Minimal Cyber Torii Gate + Glowing Horizon Moon */
+          <g>
+            <circle cx="24" cy="18" r="10" fill="rgba(56,189,248,0.22)" />
+            <circle cx="24" cy="18" r="5.5" fill="#bae6fd" opacity="0.9" />
+            <path d="M10 17 Q24 14 38 17" stroke="#38bdf8" strokeWidth="3.2" strokeLinecap="round" fill="none" />
+            <line x1="13" y1="22.5" x2="35" y2="22.5" stroke="#f45577" strokeWidth="2.4" strokeLinecap="round" />
+            <line x1="17" y1="18" x2="17" y2="38" stroke="#e2e8f0" strokeWidth="2.8" strokeLinecap="round" />
+            <line x1="31" y1="18" x2="31" y2="38" stroke="#e2e8f0" strokeWidth="2.8" strokeLinecap="round" />
+          </g>
+        )}
+      </svg>
+    </div>
+  );
 };
 
 type ControlAction =
@@ -799,25 +1025,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     matchWinner: '' as '' | 'P1' | 'P2' | 'DRAW',
   });
 
-  // Combo Counter 'pop' pulse ticks (incremented every time combo increases)
-  const [p1ComboPopTick, setP1ComboPopTick] = useState(0);
-  const [p2ComboPopTick, setP2ComboPopTick] = useState(0);
+  // CRT Combo Counter increment glow pulse ticks
+  const [p1ComboGlowTick, setP1ComboGlowTick] = useState(0);
+  const [p2ComboGlowTick, setP2ComboGlowTick] = useState(0);
   const prevP1ComboRef = useRef(0);
   const prevP2ComboRef = useRef(0);
-
-  // Dynamic character audio soundbite HUD toast & lifecycle refs
-  const [activeSoundbite, setActiveSoundbite] = useState<{
-    id: number;
-    fighterName: string;
-    line: string;
-    accent: string;
-    event: CharacterSoundbiteEvent;
-  } | null>(null);
-  const soundbiteTimerRef = useRef<number | null>(null);
-  const victoryVoiceTimeoutRef = useRef<number | null>(null);
-  const lastSpecialVoiceTimeRef = useRef<number>(0);
-  const lastSoundbiteIndexRef = useRef<Record<string, number>>({});
-  const soundbiteIdRef = useRef<number>(0);
 
   // Mutable simulation refs (zero React churn inside 60fps loop)
   const matchStateRef = useRef<MatchState>('TITLE_MENU');
@@ -871,6 +1083,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const projectilesRef = useRef<Projectile[]>([]);
   const sparksRef = useRef<Spark[]>([]);
   const calloutsRef = useRef<FloatingCallout[]>([]);
+  const comboWavesRef = useRef<ComboWave[]>([]);
+  const snapshotsCapturedRef = useRef(false);
+  const [arenaSnapshots, setArenaSnapshots] = useState<Partial<Record<ArenaId, string>>>({});
+  const victorySongNodesRef = useRef<AudioNode[]>([]);
+  const victorySongTimerRef = useRef<number | null>(null);
+  const [isVictorySongPlaying, setIsVictorySongPlaying] = useState(false);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -1099,66 +1317,72 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     []
   );
 
-  // Trigger combo pop animation whenever either player's combo counter increases
-  useEffect(() => {
-    if (hud.p1Combo > prevP1ComboRef.current && hud.p1Combo > 0) {
-      setP1ComboPopTick((t) => t + 1);
+  // Escalating Pentatonic Arcade Combo Chime on Consecutive Hits
+  const playComboChime = useCallback((comboCount: number) => {
+    if (!soundEnabledRef.current || comboCount < 2) return;
+    try {
+      if (!audioCtxRef.current) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        void ctx.resume();
+      }
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+      const baseFreq = scale[Math.min(scale.length - 1, comboCount - 2)];
+      const now = ctx.currentTime;
+
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc1.type = 'triangle';
+      osc2.type = 'sine';
+      osc1.frequency.setValueAtTime(baseFreq, now);
+      osc1.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, now + 0.11);
+      osc2.frequency.setValueAtTime(baseFreq * 1.5, now);
+      gain.gain.setValueAtTime(0.095, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.18);
+      osc2.stop(now + 0.18);
+    } catch {
+      // ignore audio errors
     }
-    prevP1ComboRef.current = hud.p1Combo;
-  }, [hud.p1Combo]);
+  }, []);
 
-  useEffect(() => {
-    if (hud.p2Combo > prevP2ComboRef.current && hud.p2Combo > 0) {
-      setP2ComboPopTick((t) => t + 1);
+  // Stop any currently playing Victory / Defeat Song immediately
+  const stopVictorySong = useCallback(() => {
+    if (victorySongTimerRef.current !== null) {
+      window.clearTimeout(victorySongTimerRef.current);
+      victorySongTimerRef.current = null;
     }
-    prevP2ComboRef.current = hud.p2Combo;
-  }, [hud.p2Combo]);
-
-  // Dynamic per-character audio soundbite trigger (Web Audio signature + Web Speech voice line + HUD cue)
-  const playCharacterSoundbite = useCallback(
-    (preset: FighterPreset, event: CharacterSoundbiteEvent) => {
-      const nowMs = Date.now();
-      if (event !== 'victory' && nowMs - lastSpecialVoiceTimeRef.current < 850) {
-        return;
+    for (const node of victorySongNodesRef.current) {
+      try {
+        if ('stop' in node && typeof (node as OscillatorNode).stop === 'function') {
+          (node as OscillatorNode).stop();
+        }
+        node.disconnect();
+      } catch {
+        // node may already have ended
       }
-      if (event !== 'victory') {
-        lastSpecialVoiceTimeRef.current = nowMs;
-      }
+    }
+    victorySongNodesRef.current = [];
+    setIsVictorySongPlaying(false);
+  }, []);
 
-      const profile = CHARACTER_SOUNDBITES[preset.archetype];
-      const pool = profile[event];
-      const key = `${preset.archetype}_${event}`;
-      const prevIdx = lastSoundbiteIndexRef.current[key] ?? -1;
-      let nextIdx = Math.floor(Math.random() * pool.length);
-      if (pool.length > 1 && nextIdx === prevIdx) {
-        nextIdx = (nextIdx + 1) % pool.length;
-      }
-      lastSoundbiteIndexRef.current[key] = nextIdx;
-      const line = pool[nextIdx];
-
-      // Show crisp non-blocking soundbite caption in HUD
-      if (soundbiteTimerRef.current !== null) {
-        window.clearTimeout(soundbiteTimerRef.current);
-      }
-      soundbiteIdRef.current += 1;
-      setActiveSoundbite({
-        id: soundbiteIdRef.current,
-        fighterName: preset.name,
-        line,
-        accent: preset.accent,
-        event,
-      });
-      soundbiteTimerRef.current = window.setTimeout(
-        () => {
-          setActiveSoundbite(null);
-          soundbiteTimerRef.current = null;
-        },
-        event === 'victory' ? 3200 : 2000
-      );
-
+  // Synthesized Upbeat Retro Arcade Victory Anthem (plays automatically after victory)
+  const playVictorySong = useCallback(
+    (isVictory: boolean) => {
+      stopVictorySong();
       if (!soundEnabledRef.current) return;
-
-      // Layer 1: Bespoke per-character Web Audio synthesized soundbite sting
       try {
         if (!audioCtxRef.current) {
           const AudioCtx =
@@ -1170,164 +1394,178 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         if (ctx.state === 'suspended') {
           void ctx.resume();
         }
-        const now = ctx.currentTime;
 
-        const playTone = (
+        const masterGain = ctx.createGain();
+        masterGain.gain.setValueAtTime(0.14, ctx.currentTime);
+        masterGain.connect(ctx.destination);
+
+        const createdNodes: AudioNode[] = [masterGain];
+        const t0 = ctx.currentTime + 0.08;
+
+        const scheduleTone = (
+          freq: number,
+          startSec: number,
+          durSec: number,
           type: OscillatorType,
-          startFreq: number,
-          endFreq: number,
-          startOffset: number,
-          dur: number,
           vol: number
         ) => {
           const osc = ctx.createOscillator();
-          const g = ctx.createGain();
+          const env = ctx.createGain();
           osc.type = type;
-          osc.frequency.setValueAtTime(startFreq, now + startOffset);
-          osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + startOffset + dur);
-          g.gain.setValueAtTime(0.0001, now + startOffset);
-          g.gain.linearRampToValueAtTime(vol, now + startOffset + Math.min(0.02, dur * 0.25));
-          g.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
-          osc.connect(g);
-          g.connect(ctx.destination);
-          osc.start(now + startOffset);
-          osc.stop(now + startOffset + dur + 0.02);
+          osc.frequency.setValueAtTime(freq, t0 + startSec);
+          env.gain.setValueAtTime(0.0001, t0 + startSec);
+          env.gain.linearRampToValueAtTime(vol, t0 + startSec + 0.018);
+          env.gain.exponentialRampToValueAtTime(0.0008, t0 + startSec + durSec);
+          osc.connect(env);
+          env.connect(masterGain);
+          osc.start(t0 + startSec);
+          osc.stop(t0 + startSec + durSec + 0.02);
+          createdNodes.push(osc, env);
         };
 
-        const playNoiseBurst = (
-          filterType: BiquadFilterType,
-          startFreq: number,
-          endFreq: number,
-          startOffset: number,
-          dur: number,
-          vol: number
-        ) => {
-          const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
-          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-          const data = buffer.getChannelData(0);
-          for (let i = 0; i < bufferSize; i += 1) {
-            data[i] = Math.random() * 2 - 1;
-          }
-          const src = ctx.createBufferSource();
-          src.buffer = buffer;
-          const filter = ctx.createBiquadFilter();
-          filter.type = filterType;
-          filter.frequency.setValueAtTime(startFreq, now + startOffset);
-          filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + startOffset + dur);
-          const g = ctx.createGain();
-          g.gain.setValueAtTime(vol, now + startOffset);
-          g.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
-          src.connect(filter);
-          filter.connect(g);
-          g.connect(ctx.destination);
-          src.start(now + startOffset);
-          src.stop(now + startOffset + dur + 0.02);
-        };
+        if (isVictory) {
+          // 144 BPM Upbeat Champion Arcade Anthem (Fanfare -> Hero Melody -> Sparkle Finale)
+          const beat = 0.21;
+          const leadMelody: Array<[number, number, number]> = [
+            // Bar 1: Triumphant Brass Fanfare
+            [523.25, 0, 0.85],      // C5
+            [659.25, 1, 0.85],      // E5
+            [783.99, 2, 0.85],      // G5
+            [1046.5, 3, 2.2],       // C6
+            [783.99, 5.5, 0.7],     // G5
+            [1046.5, 6.25, 1.55],   // C6
+            // Bar 2: Energetic Victory Chorus
+            [880.0, 8, 0.9],        // A5
+            [987.77, 9, 0.9],       // B5
+            [1046.5, 10, 1.3],      // C6
+            [783.99, 11.5, 0.85],   // G5
+            [880.0, 12.5, 0.85],    // A5
+            [783.99, 13.5, 0.85],   // G5
+            [659.25, 14.5, 1.35],   // E5
+            // Bar 3: Rising Champion Groove
+            [698.46, 16, 0.85],     // F5
+            [880.0, 17, 0.85],      // A5
+            [1046.5, 18, 1.2],      // C6
+            [1174.66, 19.5, 0.9],   // D6
+            [1046.5, 20.5, 0.85],   // C6
+            [987.77, 21.5, 0.9],    // B5
+            [1174.66, 22.5, 1.35],  // D6
+            // Bar 4: Grand Finale Arpeggio & High C6 Hold
+            [1046.5, 24, 0.45],     // C6
+            [1318.51, 24.5, 0.45],  // E6
+            [1567.98, 25, 0.45],    // G6
+            [1046.5, 25.6, 3.2],    // C6 sustain
+          ];
 
-        if (event === 'victory') {
-          if (preset.archetype === 'karate') {
-            // Classic dojo pentatonic triumph chord
-            [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-              playTone('triangle', freq, freq * 1.005, idx * 0.085, 0.28, 0.11);
-            });
-            playTone('sawtooth', 261.63, 261.63, 0.26, 0.45, 0.06);
-          } else if (preset.archetype === 'thunder') {
-            // Asgardian brass fifths + electric crackle
-            playNoiseBurst('bandpass', 2400, 500, 0, 0.18, 0.12);
-            [146.83, 220.0, 293.66, 440.0].forEach((freq, idx) => {
-              playTone('sawtooth', freq, freq, idx * 0.1, 0.36, 0.085);
-            });
-          } else if (preset.archetype === 'warrior') {
-            // Royal golden fanfare + temple gong resonance
-            playTone('sine', 196.0, 190.0, 0, 0.65, 0.14);
-            [392.0, 493.88, 587.33, 783.99].forEach((freq, idx) => {
-              playTone('triangle', freq, freq * 1.01, 0.05 + idx * 0.09, 0.3, 0.1);
-            });
-          } else {
-            // Swift shinobi koto / flute victory flourish
-            playNoiseBurst('highpass', 3200, 1200, 0, 0.14, 0.07);
-            [587.33, 698.46, 880.0, 1174.66].forEach((freq, idx) => {
-              playTone('sine', freq, freq * 1.008, idx * 0.07, 0.24, 0.1);
-            });
-          }
-        } else {
-          const boost = event === 'super' ? 1.3 : 1.0;
-          if (preset.archetype === 'karate') {
-            // Hadou ki-charge formant surge
-            playTone('sawtooth', 320, 980 * boost, 0, 0.18, 0.1);
-            playTone('triangle', 640, 1120, 0.04, 0.16, 0.09);
-          } else if (preset.archetype === 'thunder') {
-            // Mjolnir thunderbolt snap + sub boom
-            playNoiseBurst('bandpass', 3400, 420, 0, 0.22, 0.15 * boost);
-            playTone('sawtooth', 120, 36, 0, 0.26, 0.14);
-            playTone('square', 880, 1320, 0.03, 0.12, 0.07);
-          } else if (preset.archetype === 'warrior') {
-            // Surya Chakra metallic spin + solar ring
-            playTone('triangle', 520, 960 * boost, 0, 0.14, 0.11);
-            playTone('sine', 960, 540, 0.1, 0.16, 0.1);
-            playTone('sine', 240, 210, 0, 0.3, 0.1);
-          } else {
-            // Tempest Shuriken wind slice + triple steel ping
-            playNoiseBurst('highpass', 4200, 1400, 0, 0.16, 0.11);
-            [1280, 1540, 1860].forEach((freq, idx) => {
-              playTone('sine', freq, freq * 0.92, idx * 0.045, 0.09, 0.085);
-            });
-          }
-        }
-      } catch {
-        // ignore audio errors
-      }
+          const bassLine: Array<[number, number, number]> = [
+            [130.81, 0, 1.8],  // C3
+            [196.0, 2, 1.8],   // G3
+            [130.81, 4, 1.8],  // C3
+            [196.0, 6, 1.8],   // G3
+            [174.61, 8, 1.8],  // F3
+            [174.61, 10, 1.8], // F3
+            [130.81, 12, 1.8], // C3
+            [196.0, 14, 1.8],  // G3
+            [174.61, 16, 1.8], // F3
+            [196.0, 18, 1.8],  // G3
+            [220.0, 20, 1.8],  // A3
+            [196.0, 22, 1.8],  // G3
+            [130.81, 24, 4.4], // C3 finale
+          ];
 
-      // Layer 2: Dynamic Web Speech API character voice callout
-      try {
-        if (typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
-          const synth = window.speechSynthesis;
-          if (event === 'victory' || !synth.speaking) {
-            if (event === 'victory') {
-              synth.cancel();
+          const chords: Array<[number[], number, number]> = [
+            [[261.63, 329.63, 392.0], 0, 3.6],   // C maj
+            [[261.63, 329.63, 392.0], 4, 3.6],   // C maj
+            [[349.23, 440.0, 523.25], 8, 3.6],   // F maj
+            [[261.63, 329.63, 392.0], 12, 3.6],  // C maj
+            [[349.23, 440.0, 523.25], 16, 3.6],  // F maj
+            [[392.0, 493.88, 587.33], 20, 3.6],  // G maj
+            [[261.63, 329.63, 392.0, 523.25], 24, 4.6], // C maj7-8 finale
+          ];
+
+          for (const [freq, step, len] of leadMelody) {
+            scheduleTone(freq, step * beat, len * beat, 'square', 0.44);
+          }
+          for (const [freq, step, len] of bassLine) {
+            scheduleTone(freq, step * beat, len * beat, 'triangle', 0.52);
+          }
+          for (const [notes, step, len] of chords) {
+            for (const f of notes) {
+              scheduleTone(f, step * beat, len * beat, 'sine', 0.16);
             }
-            const utterance = new SpeechSynthesisUtterance(line);
-            utterance.pitch = event === 'super' ? Math.min(2, profile.pitch + 0.12) : profile.pitch;
-            utterance.rate = event === 'victory' ? Math.max(0.85, profile.rate - 0.1) : profile.rate;
-            utterance.volume = event === 'victory' ? 0.95 : 0.82;
-            synth.speak(utterance);
           }
+
+          victorySongNodesRef.current = createdNodes;
+          setIsVictorySongPlaying(true);
+          victorySongTimerRef.current = window.setTimeout(() => {
+            setIsVictorySongPlaying(false);
+            victorySongNodesRef.current = [];
+            victorySongTimerRef.current = null;
+          }, Math.round(29.5 * beat * 1000));
+        } else {
+          // Short Retro Arcade Defeat Cadence
+          const defeatNotes: Array<[number, number, number]> = [
+            [392.0, 0, 0.28],     // G4
+            [369.99, 0.3, 0.28],  // F#4
+            [349.23, 0.6, 0.3],   // F4
+            [311.13, 0.94, 0.42], // Eb4
+            [261.63, 1.4, 0.95],  // C4
+          ];
+          for (const [freq, start, dur] of defeatNotes) {
+            scheduleTone(freq, start, dur, 'sawtooth', 0.32);
+            scheduleTone(freq / 2, start, dur, 'triangle', 0.34);
+          }
+          victorySongNodesRef.current = createdNodes;
+          setIsVictorySongPlaying(true);
+          victorySongTimerRef.current = window.setTimeout(() => {
+            setIsVictorySongPlaying(false);
+            victorySongNodesRef.current = [];
+            victorySongTimerRef.current = null;
+          }, 2500);
         }
       } catch {
-        // ignore speech synthesis restrictions
+        setIsVictorySongPlaying(false);
       }
     },
-    []
+    [stopVictorySong]
   );
 
-  // Stop any active speech/timers when muted or unmounted
+  // Automatically play the Victory Song when Match Over triggers (and stop cleanly when leaving or muting)
   useEffect(() => {
-    if (!soundEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
+    if (matchState === 'MATCH_OVER' && hud.matchWinner) {
+      if (soundEnabled) {
+        const isP2WinIn2P = mode === '2p' && hud.matchWinner === 'P2';
+        const playerWon = hud.matchWinner === 'P1' || isP2WinIn2P;
+        playVictorySong(playerWon);
+      } else {
+        stopVictorySong();
       }
+    } else {
+      stopVictorySong();
     }
-  }, [soundEnabled]);
+  }, [matchState, hud.matchWinner, mode, soundEnabled, playVictorySong, stopVictorySong]);
 
+  // Cleanup victory song on component unmount
   useEffect(() => {
     return () => {
-      if (soundbiteTimerRef.current !== null) {
-        window.clearTimeout(soundbiteTimerRef.current);
-      }
-      if (victoryVoiceTimeoutRef.current !== null) {
-        window.clearTimeout(victoryVoiceTimeoutRef.current);
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // ignore
-        }
-      }
+      stopVictorySong();
     };
-  }, []);
+  }, [stopVictorySong]);
+
+  // Fire CRT-style glow pulse whenever either player's consecutive hit combo increments
+  useEffect(() => {
+    if (hud.p1Combo > prevP1ComboRef.current && hud.p1Combo > 0) {
+      setP1ComboGlowTick((tick) => tick + 1);
+    }
+    prevP1ComboRef.current = hud.p1Combo;
+  }, [hud.p1Combo]);
+
+  useEffect(() => {
+    if (hud.p2Combo > prevP2ComboRef.current && hud.p2Combo > 0) {
+      setP2ComboGlowTick((tick) => tick + 1);
+    }
+    prevP2ComboRef.current = hud.p2Combo;
+  }, [hud.p2Combo]);
 
   const spawnSparks = (x: number, y: number, color: string, count = 10, speed = 5) => {
     for (let i = 0; i < count; i++) {
@@ -1389,6 +1627,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       projectilesRef.current = [];
       sparksRef.current = [];
       calloutsRef.current = [];
+      comboWavesRef.current = [];
+      stopVictorySong();
       timerRef.current = 99;
       roundRef.current = roundNum;
       hitStopRef.current = 0;
@@ -1404,7 +1644,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         matchWinner: '',
       });
     },
-    [p1Choice, p2Choice, playSfx, syncHud]
+    [p1Choice, p2Choice, playSfx, stopVictorySong, syncHud]
   );
 
   const clearTouchInputs = useCallback(() => {
@@ -1578,11 +1818,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     setShowControlsModal(false);
     setShowLeaderboardModal(false);
     setListeningTarget(null);
-    setActiveSoundbite(null);
-    if (victoryVoiceTimeoutRef.current !== null) {
-      window.clearTimeout(victoryVoiceTimeoutRef.current);
-      victoryVoiceTimeoutRef.current = null;
-    }
     void enterFullscreen(true);
     startRound(1, false);
   }, [enterFullscreen, startRound]);
@@ -1922,7 +2157,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         }
       }
 
-      if (code === 'Escape' && (matchStateRef.current === 'FIGHTING' || matchStateRef.current === 'PAUSED')) {
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      const isTypingField = targetTag === 'INPUT' || targetTag === 'TEXTAREA';
+      if (
+        (code === 'Escape' || (code === 'KeyP' && !isTypingField)) &&
+        (matchStateRef.current === 'FIGHTING' || matchStateRef.current === 'PAUSED')
+      ) {
         e.preventDefault();
         togglePause();
       }
@@ -1964,7 +2204,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         fighter.actionDuration = 26;
         fighter.hasHitCurrentAttack = false;
         playSfx('special');
-        playCharacterSoundbite(fighter.preset, 'special');
         projectilesRef.current.push({
           owner,
           x: fighter.x + fighter.facing * 42,
@@ -1992,7 +2231,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         superFlashRef.current = 18;
         shakeRef.current = 8;
         playSfx('super');
-        playCharacterSoundbite(fighter.preset, 'super');
         spawnCallout(fighter.preset.specialName + '!', fighter.x, fighter.y - 130, fighter.preset.accent);
         projectilesRef.current.push({
           owner,
@@ -2017,7 +2255,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       fighter.hasHitCurrentAttack = false;
       playSfx(kind);
     },
-    [playSfx, playCharacterSoundbite]
+    [playSfx]
   );
 
   // Main 60 FPS Fighting Simulation + Canvas Renderer
@@ -2088,18 +2326,52 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         }
       }
 
-      hitStopRef.current = isHeavy ? 6 : 3;
-      shakeRef.current = isHeavy ? 9 : 4;
+      hitStopRef.current = isHeavy ? 6 : attacker.comboCount >= 3 ? 4 : 3;
+      shakeRef.current = isHeavy ? 9 : attacker.comboCount >= 4 ? 7 : 4;
       playSfx(isHeavy ? 'heavyHit' : 'hit');
       spawnSparks(hitX, hitY, isHeavy ? '#f59e0b' : '#f8fafc', isHeavy ? 16 : 10, isHeavy ? 6.5 : 4.5);
 
       if (attacker.comboCount >= 2) {
-        spawnCallout(`${attacker.comboCount} HIT COMBO!`, attacker.x, attacker.y - 132, '#facc15');
+        const combo = attacker.comboCount;
+        const waveColor =
+          combo >= 5 ? '#f45577' : combo >= 3 ? '#facc15' : '#38bdf8';
+        const comboLabel =
+          combo >= 5
+            ? `${combo}x OVERDRIVE!`
+            : combo === 4
+            ? '4x ULTRA COMBO!'
+            : combo === 3
+            ? '3x TRIPLE COMBO!'
+            : '2x DOUBLE HIT!';
+
+        playComboChime(combo);
+        comboWavesRef.current.push({
+          x: hitX,
+          y: hitY,
+          radius: 10,
+          maxRadius: Math.min(110, 48 + combo * 10),
+          color: waveColor,
+          life: 20,
+          maxLife: 20,
+        });
+        if (combo >= 3) {
+          comboWavesRef.current.push({
+            x: hitX,
+            y: hitY,
+            radius: 4,
+            maxRadius: Math.min(145, 72 + combo * 11),
+            color: combo >= 5 ? '#fde047' : '#f45577',
+            life: 26,
+            maxLife: 26,
+          });
+        }
+        spawnSparks(hitX, hitY, waveColor, Math.min(24, 10 + combo * 3), 6.2);
+        spawnCallout(comboLabel, attacker.x, attacker.y - 134, waveColor);
       } else {
         spawnCallout(`-${damage}`, defender.x, defender.y - 118, '#f87171');
       }
 
-      // Immediately flush HUD so Combo Counter 'pop' triggers on every hit with zero lag
+      // Immediately flush HUD so persistent Combo Counter increments & glows on every hit
       syncHud();
     };
 
@@ -2187,18 +2459,6 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           winnerMaxCombo,
           winnerPerfectRounds,
         });
-
-        // Trigger dynamic winner character audio soundbite cleanly after KO impact
-        if (finalWinner === 'P1' || finalWinner === 'P2') {
-          const winningPreset = finalWinner === 'P1' ? p1Ref.current.preset : p2Ref.current.preset;
-          if (victoryVoiceTimeoutRef.current !== null) {
-            window.clearTimeout(victoryVoiceTimeoutRef.current);
-          }
-          victoryVoiceTimeoutRef.current = window.setTimeout(() => {
-            victoryVoiceTimeoutRef.current = null;
-            playCharacterSoundbite(winningPreset, 'victory');
-          }, 260);
-        }
       } else {
         matchStateRef.current = 'ROUND_OVER';
         phaseTimerRef.current = 115;
@@ -4221,6 +4481,22 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         ctx.restore();
       }
 
+      // Draw Expanding Combo Shockwave Rings
+      for (const w of comboWavesRef.current) {
+        const progress = 1 - w.life / w.maxLife;
+        const currentR = w.radius + (w.maxRadius - w.radius) * progress;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, (w.life / w.maxLife) * 0.9);
+        ctx.strokeStyle = w.color;
+        ctx.lineWidth = Math.max(1.5, 4.5 * (w.life / w.maxLife));
+        ctx.shadowColor = w.color;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, currentR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Draw Sparks
       for (const s of sparksRef.current) {
         ctx.save();
@@ -4234,10 +4510,17 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       for (const c of calloutsRef.current) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, (c.life / c.maxLife) * 1.5);
-        ctx.font = '700 14px "JetBrains Mono", monospace';
+        const isComboCallout = c.text.includes('x ') || c.text.includes('OVERDRIVE');
+        ctx.font = isComboCallout
+          ? '900 16px "JetBrains Mono", monospace'
+          : '700 14px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
+        if (isComboCallout) {
+          ctx.shadowColor = c.color;
+          ctx.shadowBlur = 10;
+        }
         ctx.fillStyle = '#000000';
-        ctx.fillText(c.text, c.x + 1, c.y + 1);
+        ctx.fillText(c.text, c.x + 1.5, c.y + 1.5);
         ctx.fillStyle = c.color;
         ctx.fillText(c.text, c.x, c.y);
         ctx.restore();
@@ -4429,7 +4712,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         p2Ref.current.animTick += 1;
       }
 
-      // Update Sparks & Callouts
+      // Update Sparks, Combo Shockwaves & Callouts
+      comboWavesRef.current = comboWavesRef.current.filter((w) => {
+        w.life -= 1;
+        return w.life > 0;
+      });
       sparksRef.current = sparksRef.current.filter((s) => {
         s.x += s.vx;
         s.y += s.vy;
@@ -4474,9 +4761,48 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       rafId = requestAnimationFrame(tick);
     };
 
+    // Capture authentic real-time screenshots of all 3 original in-game map backgrounds once
+    if (!snapshotsCapturedRef.current) {
+      try {
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = STAGE_W * 2;
+        offCanvas.height = STAGE_H * 2;
+        const offCtx = offCanvas.getContext('2d');
+        if (offCtx) {
+          const prevFrame = frameCount;
+          frameCount = 24;
+
+          offCtx.setTransform(2, 0, 0, 2, 0, 0);
+          offCtx.clearRect(0, 0, STAGE_W, STAGE_H);
+          drawChineseNewYearArena(offCtx);
+          const cnyShot = offCanvas.toDataURL('image/png');
+
+          offCtx.setTransform(2, 0, 0, 2, 0, 0);
+          offCtx.clearRect(0, 0, STAGE_W, STAGE_H);
+          drawMahabharataArena(offCtx);
+          const mahaShot = offCanvas.toDataURL('image/png');
+
+          offCtx.setTransform(2, 0, 0, 2, 0, 0);
+          offCtx.clearRect(0, 0, STAGE_W, STAGE_H);
+          drawNeonDojoArena(offCtx);
+          const neonShot = offCanvas.toDataURL('image/png');
+
+          frameCount = prevFrame;
+          snapshotsCapturedRef.current = true;
+          setArenaSnapshots({
+            cny_festival: cnyShot,
+            mahabharata: mahaShot,
+            neon_dojo: neonShot,
+          });
+        }
+      } catch {
+        // ignore offscreen capture failure
+      }
+    }
+
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [p1Choice, p2Choice, playSfx, playCharacterSoundbite, startRound, syncHud, triggerAttack]);
+  }, [p1Choice, p2Choice, playComboChime, playSfx, startRound, syncHud, triggerAttack]);
 
   // Multi-touch pointer-capture hold helper for touch/mouse arcade buttons
   const bindHold = (code: string) => ({
@@ -4571,22 +4897,42 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       ? 'w-[66px] h-[66px] sm:w-[74px] sm:h-[74px] text-xs'
       : 'w-[58px] h-[58px] sm:w-[66px] sm:h-[66px] text-[11px]';
 
+  const getFighterBadgeTone = (fighterName: string) => {
+    const upper = fighterName.toUpperCase();
+    if (upper.includes('THOR')) return 'bg-[#7c4dff] text-white';
+    if (upper.includes('KAI')) return 'bg-[#f59e0b] text-[#131316]';
+    if (upper.includes('SORA')) return 'bg-[#2dd48f] text-[#091c14]';
+    return 'bg-[#f45577] text-white';
+  };
+
+  const getFighterAvatarBg = (fighterName: string) => {
+    const upper = fighterName.toUpperCase();
+    if (upper.includes('THOR')) return '#7c4dff';
+    if (upper.includes('KAI')) return '#f59e0b';
+    if (upper.includes('SORA')) return '#10b981';
+    return '#f45577';
+  };
+
+  const isInlineTitle = !isFullscreen && matchState === 'TITLE_MENU';
+
   return (
-    <div className="space-y-4">
-      {/* Arcade Cabinet Container (Transitions smoothly to Fullscreen Theater on Start Fight) */}
-      <div
-        id="street-fighter-cabinet"
-        ref={cabinetRef}
-        onTouchStart={isMobileOrTablet ? syncTouchCursors : undefined}
-        onTouchMove={isMobileOrTablet ? syncTouchCursors : undefined}
-        onTouchEnd={isMobileOrTablet ? syncTouchCursors : undefined}
-        onTouchCancel={isMobileOrTablet ? () => setTouchCursors([]) : undefined}
-        className={
-          isFullscreen
-            ? 'sf-fullscreen fixed inset-0 z-[100] w-screen h-[100dvh] bg-black flex flex-col justify-between overflow-hidden touch-none select-none'
-            : 'relative w-full rounded-2xl bg-zinc-950 border border-zinc-850 overflow-hidden shadow-2xl shadow-black/70'
-        }
-      >
+    <div className="space-y-6">
+      {/* Top Reference 2-Column Hero Row: Live Arena Stage (Left) + Top Fighters Leaderboard (Right) */}
+      <div className={isFullscreen ? '' : 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch'}>
+        {/* Arcade Cabinet Container (Transitions smoothly to Fullscreen Theater on Start Fight) */}
+        <div
+          id="street-fighter-cabinet"
+          ref={cabinetRef}
+          onTouchStart={isMobileOrTablet ? syncTouchCursors : undefined}
+          onTouchMove={isMobileOrTablet ? syncTouchCursors : undefined}
+          onTouchEnd={isMobileOrTablet ? syncTouchCursors : undefined}
+          onTouchCancel={isMobileOrTablet ? () => setTouchCursors([]) : undefined}
+          className={
+            isFullscreen
+              ? 'sf-fullscreen fixed inset-0 z-[100] w-screen h-[100dvh] bg-black flex flex-col justify-between overflow-hidden touch-none select-none'
+              : 'lg:col-span-8 relative w-full rounded-[24px] bg-[#181920] border border-[#272834] overflow-hidden shadow-[0_18px_50px_rgba(0,0,0,0.55)] flex flex-col'
+          }
+        >
         {/* Android / iOS / Tablet Visual Touch Cursor Overlay (Never rendered on Computer) */}
         {isMobileOrTablet && touchPrefs.showCursor && touchCursors.length > 0 && (
           <div className="pointer-events-none absolute inset-0 z-[60] overflow-hidden" aria-hidden="true">
@@ -4605,66 +4951,72 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         )}
         {/* Top Fighter HUD Bar */}
         <div
-          className={`bg-zinc-950/95 border-b border-zinc-900 shrink-0 ${
-            isFullscreen ? 'px-3 py-2 sm:px-5 sm:py-2.5' : 'px-3 sm:px-4 py-3'
+          className={`bg-[#171820]/95 border-b border-[#252632] shrink-0 ${
+            isFullscreen ? 'px-3 py-2 sm:px-5 sm:py-2.5' : 'px-3.5 sm:px-4 py-2.5'
           }`}
         >
           <div className="flex items-center justify-between gap-2 sm:gap-3">
             {/* P1 Info & Health */}
-            <div className="flex-1 min-w-0 space-y-1">
-              <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono">
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                  <span className="font-bold text-white truncate">P1 · {p1Preset.name}</span>
-                  <div className="flex items-center gap-1" aria-label={`Player 1 rounds won: ${hud.p1Wins}`}>
-                    {[0, 1].map((orb) => (
-                      <span
-                        key={orb}
-                        className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border ${
-                          hud.p1Wins > orb
-                            ? 'bg-amber-400 border-amber-300'
-                            : 'bg-zinc-900 border-zinc-700'
-                        }`}
-                      />
-                    ))}
+            <div className="flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5">
+              <FighterFaceLogo
+                fighter={p1Preset.name}
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-[#f45577]/75 shadow-md hidden sm:flex"
+              />
+              <div className="flex-1 min-w-0 space-y-1">
+                <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <span className="font-bold text-white truncate">P1 · {p1Preset.name}</span>
+                    <div className="flex items-center gap-1" aria-label={`Player 1 rounds won: ${hud.p1Wins}`}>
+                      {[0, 1].map((orb) => (
+                        <span
+                          key={orb}
+                          className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border ${
+                            hud.p1Wins > orb
+                              ? 'bg-amber-400 border-amber-300'
+                              : 'bg-zinc-900 border-zinc-700'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                    {hud.p1Score > 0 && (
+                      <span className="hidden sm:inline text-[10px] text-amber-400">
+                        {hud.p1Score.toLocaleString()} PTS
+                      </span>
+                    )}
+                    <span className="text-zinc-300">
+                      {hud.p1Hp}/{MAX_HP}
+                    </span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
-                  {hud.p1Score > 0 && (
-                    <span className="hidden sm:inline text-[10px] text-amber-400">
-                      {hud.p1Score.toLocaleString()} PTS
-                    </span>
-                  )}
-                  <span className="text-zinc-300">
-                    {hud.p1Hp}/{MAX_HP}
+
+                {/* P1 Health Bar */}
+                <div className="w-full h-3 sm:h-3.5 rounded bg-zinc-900 border border-zinc-800 overflow-hidden relative">
+                  <div
+                    className="h-full bg-gradient-to-r from-rose-600 via-amber-500 to-emerald-500 transition-all duration-100"
+                    style={{ width: `${hud.p1Hp}%` }}
+                  />
+                </div>
+
+                {/* P1 Super Meter */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex-1 h-1.5 rounded-full bg-zinc-900 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-100 ${
+                        hud.p1Energy >= MAX_ENERGY ? 'bg-sky-400' : 'bg-sky-600/80'
+                      }`}
+                      style={{ width: `${hud.p1Energy}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] font-mono tabular-nums text-sky-400 whitespace-nowrap">
+                    {hud.p1Energy >= MAX_ENERGY ? 'SUPER READY' : `SP ${hud.p1Energy}%`}
                   </span>
                 </div>
               </div>
-
-              {/* P1 Health Bar */}
-              <div className="w-full h-3 sm:h-3.5 rounded bg-zinc-900 border border-zinc-800 overflow-hidden relative">
-                <div
-                  className="h-full bg-gradient-to-r from-rose-600 via-amber-500 to-emerald-500 transition-all duration-100"
-                  style={{ width: `${hud.p1Hp}%` }}
-                />
-              </div>
-
-              {/* P1 Super Meter */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex-1 h-1.5 rounded-full bg-zinc-900 overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-100 ${
-                      hud.p1Energy >= MAX_ENERGY ? 'bg-sky-400' : 'bg-sky-600/80'
-                    }`}
-                    style={{ width: `${hud.p1Energy}%` }}
-                  />
-                </div>
-                <span className="text-[10px] font-mono tabular-nums text-sky-400 whitespace-nowrap">
-                  {hud.p1Energy >= MAX_ENERGY ? 'SUPER READY' : `SP ${hud.p1Energy}%`}
-                </span>
-              </div>
             </div>
 
-            {/* Center Round Timer & Quick Actions */}
+            {/* Center Round Timer & Quick Actions (Including Prominent Pause Button) */}
             <div className="flex flex-col items-center px-1.5 sm:px-3 shrink-0">
               <span className="text-[10px] font-mono text-zinc-400">R{hud.round}</span>
               <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-white leading-none">
@@ -4680,17 +5032,33 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                 >
                   {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
                 </button>
-                {(matchState === 'FIGHTING' || matchState === 'PAUSED') && (
-                  <button
-                    type="button"
-                    onClick={togglePause}
-                    className="p-1.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                    title={matchState === 'PAUSED' ? 'Resume fight' : 'Pause fight'}
-                    aria-label={matchState === 'PAUSED' ? 'Resume fight' : 'Pause fight'}
-                  >
-                    {matchState === 'PAUSED' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  id="street-clash-pause-btn"
+                  onClick={togglePause}
+                  disabled={matchState !== 'FIGHTING' && matchState !== 'PAUSED'}
+                  className={`px-2 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
+                    matchState === 'PAUSED'
+                      ? 'bg-[#f45577] text-white shadow-[0_0_14px_rgba(244,85,119,0.45)] cursor-pointer'
+                      : matchState === 'FIGHTING'
+                      ? 'bg-[#262836] hover:bg-[#f45577] text-white border border-[#3a3d52] cursor-pointer'
+                      : 'bg-[#1e202b]/70 text-zinc-500 border border-[#2a2c38] cursor-not-allowed opacity-60'
+                  }`}
+                  title={matchState === 'PAUSED' ? 'Resume fight (P / Esc)' : 'Pause fight (P / Esc)'}
+                  aria-label={matchState === 'PAUSED' ? 'Resume fight' : 'Pause fight'}
+                >
+                  {matchState === 'PAUSED' ? (
+                    <>
+                      <Play className="w-3 h-3 fill-current" />
+                      <span className="hidden sm:inline">Resume</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="w-3 h-3" />
+                      <span className="hidden sm:inline">Pause</span>
+                    </>
+                  )}
+                </button>
                 {isMobileOrTablet && isFullscreen && !isPortrait && (
                   <button
                     type="button"
@@ -4742,59 +5110,65 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             </div>
 
             {/* P2 Info & Health */}
-            <div className="flex-1 min-w-0 space-y-1">
-              <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono">
-                <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
-                  <span className="text-zinc-300">
-                    {hud.p2Hp}/{MAX_HP}
-                  </span>
-                  {hud.p2Score > 0 && mode === '2p' && (
-                    <span className="hidden sm:inline text-[10px] text-amber-400">
-                      {hud.p2Score.toLocaleString()} PTS
+            <div className="flex-1 min-w-0 flex items-center gap-2 sm:gap-2.5">
+              <div className="flex-1 min-w-0 space-y-1">
+                <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono">
+                  <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+                    <span className="text-zinc-300">
+                      {hud.p2Hp}/{MAX_HP}
                     </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                  <div className="flex items-center gap-1" aria-label={`Player 2 rounds won: ${hud.p2Wins}`}>
-                    {[0, 1].map((orb) => (
-                      <span
-                        key={orb}
-                        className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border ${
-                          hud.p2Wins > orb
-                            ? 'bg-amber-400 border-amber-300'
-                            : 'bg-zinc-900 border-zinc-700'
-                        }`}
-                      />
-                    ))}
+                    {hud.p2Score > 0 && mode === '2p' && (
+                      <span className="hidden sm:inline text-[10px] text-amber-400">
+                        {hud.p2Score.toLocaleString()} PTS
+                      </span>
+                    )}
                   </div>
-                  <span className="font-bold text-white truncate">
-                    {mode === 'cpu' ? 'CPU' : 'P2'} · {p2Preset.name}
-                  </span>
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <div className="flex items-center gap-1" aria-label={`Player 2 rounds won: ${hud.p2Wins}`}>
+                      {[0, 1].map((orb) => (
+                        <span
+                          key={orb}
+                          className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full border ${
+                            hud.p2Wins > orb
+                              ? 'bg-amber-400 border-amber-300'
+                              : 'bg-zinc-900 border-zinc-700'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="font-bold text-white truncate">
+                      {mode === 'cpu' ? 'CPU' : 'P2'} · {p2Preset.name}
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              {/* P2 Health Bar (drains right-to-left) */}
-              <div className="w-full h-3 sm:h-3.5 rounded bg-zinc-900 border border-zinc-800 overflow-hidden flex justify-end">
-                <div
-                  className="h-full bg-gradient-to-l from-rose-600 via-amber-500 to-emerald-500 transition-all duration-100"
-                  style={{ width: `${hud.p2Hp}%` }}
-                />
-              </div>
-
-              {/* P2 Super Meter */}
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono tabular-nums text-amber-400 whitespace-nowrap">
-                  {hud.p2Energy >= MAX_ENERGY ? 'SUPER READY' : `SP ${hud.p2Energy}%`}
-                </span>
-                <div className="flex-1 h-1.5 rounded-full bg-zinc-900 overflow-hidden flex justify-end">
+                {/* P2 Health Bar (drains right-to-left) */}
+                <div className="w-full h-3 sm:h-3.5 rounded bg-zinc-900 border border-zinc-800 overflow-hidden flex justify-end">
                   <div
-                    className={`h-full transition-all duration-100 ${
-                      hud.p2Energy >= MAX_ENERGY ? 'bg-amber-400' : 'bg-amber-600/80'
-                    }`}
-                    style={{ width: `${hud.p2Energy}%` }}
+                    className="h-full bg-gradient-to-l from-rose-600 via-amber-500 to-emerald-500 transition-all duration-100"
+                    style={{ width: `${hud.p2Hp}%` }}
                   />
                 </div>
+
+                {/* P2 Super Meter */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-mono tabular-nums text-amber-400 whitespace-nowrap">
+                    {hud.p2Energy >= MAX_ENERGY ? 'SUPER READY' : `SP ${hud.p2Energy}%`}
+                  </span>
+                  <div className="flex-1 h-1.5 rounded-full bg-zinc-900 overflow-hidden flex justify-end">
+                    <div
+                      className={`h-full transition-all duration-100 ${
+                        hud.p2Energy >= MAX_ENERGY ? 'bg-amber-400' : 'bg-amber-600/80'
+                      }`}
+                      style={{ width: `${hud.p2Energy}%` }}
+                    />
+                  </div>
+                </div>
               </div>
+              <FighterFaceLogo
+                fighter={p2Preset.name}
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-[#7c4dff]/75 shadow-md hidden sm:flex"
+              />
             </div>
           </div>
         </div>
@@ -4820,116 +5194,214 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             }
           />
 
-          {/* Persistent Active Combat HUD Overlay: Animated Combo Counters (Pop on Increase) & Character Soundbite Cue */}
-          {(isActiveCombat || matchState === 'PAUSED') && (
-            <div className="pointer-events-none absolute inset-x-0 top-2.5 px-3 sm:px-4 flex items-start justify-between gap-2 z-10">
-              {/* Player 1 Live Combo Counter */}
+          {/* Persistent CRT-Style 'Combo Counter' Overlay with Shockwave Ring, Sparks & Drain Timer */}
+          <div
+            id="street-clash-combo-overlay"
+            className="pointer-events-none absolute inset-x-0 top-2.5 px-3 sm:px-4 flex items-start justify-between gap-2 z-20"
+            aria-live="polite"
+          >
+            {/* Player 1 Persistent CRT Combo Counter */}
+            <div className="relative inline-flex items-center">
+              {hud.p1Combo > 0 && (
+                <span
+                  key={`p1-ring-${p1ComboGlowTick}`}
+                  className={`animate-combo-ring-burst pointer-events-none absolute -inset-1 rounded-xl border-2 ${
+                    hud.p1Combo >= 5
+                      ? 'border-[#f45577]'
+                      : hud.p1Combo >= 2
+                      ? 'border-[#fbbf24]'
+                      : 'border-[#38bdf8]'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+              {hud.p1Combo >= 2 && (
+                <div key={`p1-sparks-${p1ComboGlowTick}`} className="pointer-events-none absolute inset-0" aria-hidden="true">
+                  <span
+                    className="animate-combo-spark absolute left-1 top-0 w-1.5 h-1.5 rounded-full bg-[#38bdf8] shadow-[0_0_8px_#38bdf8]"
+                    style={{ ['--spark-x' as string]: '-16px', ['--spark-y' as string]: '-14px' }}
+                  />
+                  <span
+                    className="animate-combo-spark absolute right-1 top-0 w-1.5 h-1.5 rounded-full bg-[#f45577] shadow-[0_0_8px_#f45577]"
+                    style={{ ['--spark-x' as string]: '18px', ['--spark-y' as string]: '-15px' }}
+                  />
+                  <span
+                    className="animate-combo-spark absolute left-2 bottom-0 w-1.5 h-1.5 rounded-full bg-[#fbbf24] shadow-[0_0_8px_#fbbf24]"
+                    style={{ ['--spark-x' as string]: '-14px', ['--spark-y' as string]: '14px' }}
+                  />
+                  <span
+                    className="animate-combo-spark absolute right-2 bottom-0 w-1.5 h-1.5 rounded-full bg-[#fbbf24] shadow-[0_0_8px_#fbbf24]"
+                    style={{ ['--spark-x' as string]: '16px', ['--spark-y' as string]: '13px' }}
+                  />
+                </div>
+              )}
+
               <div
-                key={`p1-combo-${p1ComboPopTick}`}
-                className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-lg border backdrop-blur-sm tabular-nums ${
+                key={`p1-crt-combo-${p1ComboGlowTick}`}
+                className={`crt-combo-badge inline-flex items-center gap-2 px-3 py-1 rounded-xl border backdrop-blur-md tabular-nums ${
+                  hud.p1Combo > 0 ? 'animate-crt-combo-glow' : ''
+                } ${
                   hud.p1Combo >= 5
-                    ? 'bg-rose-950/85 border-rose-400/70 text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.45)] animate-combo-pop'
+                    ? 'bg-[#2a0c18]/92 border-[#f45577] text-white'
                     : hud.p1Combo >= 2
-                    ? 'bg-amber-950/85 border-amber-400/70 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.38)] animate-combo-pop'
+                    ? 'bg-[#1c1324]/92 border-[#fbbf24]/90 text-white'
                     : hud.p1Combo === 1
-                    ? 'bg-sky-950/80 border-sky-400/50 text-sky-200 animate-combo-pop'
-                    : 'bg-zinc-950/65 border-zinc-800/80 text-zinc-400'
+                    ? 'bg-[#0e1b2a]/90 border-[#38bdf8]/85 text-sky-100'
+                    : 'bg-[#131316]/75 border-[#2b2d3b] text-[#9b9ca8]'
                 }`}
-                aria-live="polite"
               >
-                <span className="text-[10px] font-mono uppercase tracking-wider opacity-85">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-[#9ca3b8]">
                   Combo
                 </span>
                 <span
-                  className={`font-arcade font-extrabold italic leading-none ${
-                    hud.p1Combo >= 2 ? 'text-xl sm:text-2xl text-white' : 'text-sm sm:text-base'
+                  className={`font-mono font-extrabold leading-none ${
+                    hud.p1Combo > 0
+                      ? 'animate-combo-number-slam text-lg sm:text-xl text-white crt-phosphor-text'
+                      : 'text-sm text-[#c2c4d0]'
                   }`}
                 >
-                  {hud.p1Combo}x
+                  {String(hud.p1Combo).padStart(2, '0')}x
                 </span>
                 {hud.p1Combo >= 2 && (
-                  <span className="text-[10px] font-mono font-bold uppercase text-amber-300">
-                    {hud.p1Combo >= 5 ? 'Blazing!' : 'Hits'}
-                  </span>
-                )}
-              </div>
-
-              {/* Player 2 / CPU Live Combo Counter */}
-              {hud.p2Combo > 0 && (
-                <div
-                  key={`p2-combo-${p2ComboPopTick}`}
-                  className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-lg border backdrop-blur-sm tabular-nums animate-combo-pop ${
-                    hud.p2Combo >= 5
-                      ? 'bg-rose-950/85 border-rose-400/70 text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.45)]'
-                      : hud.p2Combo >= 2
-                      ? 'bg-amber-950/85 border-amber-400/70 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.38)]'
-                      : 'bg-zinc-900/80 border-zinc-600/60 text-zinc-200'
-                  }`}
-                  aria-live="polite"
-                >
-                  {hud.p2Combo >= 2 && (
-                    <span className="text-[10px] font-mono font-bold uppercase text-amber-300">
-                      {hud.p2Combo >= 5 ? 'Blazing!' : 'Hits'}
-                    </span>
-                  )}
                   <span
-                    className={`font-arcade font-extrabold italic leading-none ${
-                      hud.p2Combo >= 2 ? 'text-xl sm:text-2xl text-white' : 'text-sm sm:text-base'
+                    className={`text-[10px] font-mono font-extrabold uppercase tracking-wider ${
+                      hud.p1Combo >= 5 ? 'text-[#ff7d99]' : 'text-[#fde047]'
                     }`}
                   >
-                    {hud.p2Combo}x
+                    {hud.p1Combo >= 5
+                      ? 'OVERDRIVE!'
+                      : hud.p1Combo === 4
+                      ? 'ULTRA!'
+                      : hud.p1Combo === 3
+                      ? 'TRIPLE!'
+                      : 'DOUBLE!'}
                   </span>
-                  <span className="text-[10px] font-mono uppercase tracking-wider opacity-85">
-                    {mode === 'cpu' ? 'CPU' : 'P2'} Combo
-                  </span>
-                </div>
-              )}
+                )}
+                {hud.p1Combo > 0 && (
+                  <span
+                    key={`p1-drain-${p1ComboGlowTick}`}
+                    className={`animate-combo-timer-drain absolute inset-x-0 bottom-0 h-[2.5px] ${
+                      hud.p1Combo >= 5
+                        ? 'bg-gradient-to-r from-[#f45577] to-[#fde047]'
+                        : hud.p1Combo >= 2
+                        ? 'bg-gradient-to-r from-[#fbbf24] to-[#f45577]'
+                        : 'bg-[#38bdf8]'
+                    }`}
+                  />
+                )}
+              </div>
             </div>
-          )}
 
-          {/* Dynamic Character Audio Soundbite Caption Toast (Special / Super / Match Victory) */}
-          {activeSoundbite && (
-            <div
-              key={`soundbite-${activeSoundbite.id}`}
-              className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-3 sm:bottom-4 z-20 max-w-[90%] animate-soundbite-in"
-              aria-live="polite"
-            >
-              <div
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-950/90 border backdrop-blur-md shadow-xl text-xs"
-                style={{ borderColor: activeSoundbite.accent }}
+            {/* On-Stage Quick Pause Pill During Active Match */}
+            {(matchState === 'FIGHTING' || matchState === 'PAUSED') && (
+              <button
+                type="button"
+                onClick={togglePause}
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#131316]/75 hover:bg-[#f45577] border border-white/20 text-white text-[11px] font-bold backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+                title={matchState === 'PAUSED' ? 'Resume Fight' : 'Pause Fight'}
               >
-                <Volume2
-                  className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: activeSoundbite.accent }}
-                />
-                <span className="font-bold text-white whitespace-nowrap">
-                  {activeSoundbite.fighterName}:
-                </span>
-                <span className="text-zinc-200 italic truncate">
-                  &ldquo;{activeSoundbite.line}&rdquo;
-                </span>
-              </div>
-            </div>
-          )}
+                {matchState === 'PAUSED' ? (
+                  <>
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Resume</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3 h-3" />
+                    <span>Pause</span>
+                  </>
+                )}
+              </button>
+            )}
 
-          {/* Subtle Live Arena Caption when Inline on Title Menu (Unobstructed Stage Preview) */}
-          {!isFullscreen && matchState === 'TITLE_MENU' && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 sm:p-4 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex items-end justify-between gap-2 z-10">
-              <div className="flex items-center gap-2 min-w-0">
-                <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-bold text-white truncate">
-                    {selectedArena.name}
-                  </div>
-                  <div className="text-[10px] sm:text-[11px] font-mono text-zinc-300 truncate">
-                    {p1Preset.name} ({p1Preset.style}) vs {p2Preset.name} ({p2Preset.style})
-                  </div>
+            {/* Player 2 / CPU CRT Combo Counter (Appears when P2 / CPU Chains Hits) */}
+            {hud.p2Combo > 0 && (
+              <div className="relative inline-flex items-center">
+                <span
+                  key={`p2-ring-${p2ComboGlowTick}`}
+                  className={`animate-combo-ring-burst pointer-events-none absolute -inset-1 rounded-xl border-2 ${
+                    hud.p2Combo >= 5
+                      ? 'border-[#f45577]'
+                      : hud.p2Combo >= 2
+                      ? 'border-[#fbbf24]'
+                      : 'border-[#7c4dff]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div
+                  key={`p2-crt-combo-${p2ComboGlowTick}`}
+                  className={`crt-combo-badge animate-crt-combo-glow inline-flex items-center gap-2 px-3 py-1 rounded-xl border backdrop-blur-md tabular-nums ${
+                    hud.p2Combo >= 5
+                      ? 'bg-[#2a0c18]/92 border-[#f45577] text-white'
+                      : hud.p2Combo >= 2
+                      ? 'bg-[#1c1324]/92 border-[#fbbf24]/90 text-white'
+                      : 'bg-[#171822]/90 border-[#7c4dff]/85 text-white'
+                  }`}
+                >
+                  {hud.p2Combo >= 2 && (
+                    <span className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-[#fde047]">
+                      {hud.p2Combo >= 5
+                        ? 'OVERDRIVE!'
+                        : hud.p2Combo === 4
+                        ? 'ULTRA!'
+                        : hud.p2Combo === 3
+                        ? 'TRIPLE!'
+                        : 'DOUBLE!'}
+                    </span>
+                  )}
+                  <span className="animate-combo-number-slam font-mono font-extrabold text-lg sm:text-xl leading-none text-white crt-phosphor-text">
+                    {String(hud.p2Combo).padStart(2, '0')}x
+                  </span>
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-[#9ca3b8]">
+                    {mode === 'cpu' ? 'CPU' : 'P2'}
+                  </span>
+                  <span
+                    key={`p2-drain-${p2ComboGlowTick}`}
+                    className={`animate-combo-timer-drain absolute inset-x-0 bottom-0 h-[2.5px] ${
+                      hud.p2Combo >= 5
+                        ? 'bg-gradient-to-r from-[#f45577] to-[#fde047]'
+                        : 'bg-gradient-to-r from-[#7c4dff] to-[#fbbf24]'
+                    }`}
+                  />
                 </div>
               </div>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-amber-300 shrink-0">
-                <Sparkles className="w-3 h-3" />
-                <span>Live Stage Preview</span>
-              </span>
+            )}
+          </div>
+
+          {/* Ultra-Compact & Transparent Hero Card on Inline Title Menu */}
+          {isInlineTitle && (
+            <div className="absolute inset-0 p-2 sm:p-2.5 flex items-end justify-start z-10 pointer-events-none">
+              <div className="pointer-events-auto max-w-[152px] sm:max-w-[168px] rounded-[13px] bg-[#f45577]/20 backdrop-blur-[2px] border border-white/25 p-2 shadow-[0_8px_22px_rgba(0,0,0,0.3)] text-left space-y-1">
+                <div className="text-[8px] font-bold uppercase tracking-[0.16em] text-white/90 leading-none">
+                  #LIVE STAGE
+                </div>
+                <h3 className="text-[11px] font-extrabold text-white leading-[1.2] tracking-tight drop-shadow">
+                  Fight live 1v1 arena battles anywhere
+                </h3>
+                <div className="pt-0.5 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={startMatch}
+                    id="start-street-fighter-btn"
+                    className="min-h-[26px] px-2.5 py-0.5 rounded-full bg-white/95 hover:bg-white text-[#131316] font-extrabold text-[10px] inline-flex items-center gap-1 transition-transform hover:scale-105 cursor-pointer shadow whitespace-nowrap"
+                  >
+                    <Swords className="w-2.5 h-2.5 text-[#f45577]" />
+                    <span>Fight Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openControlsCustomizer}
+                    className="min-h-[26px] px-2 py-0.5 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white font-semibold text-[10px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {isMobileOrTablet ? (
+                      <SlidersHorizontal className="w-2.5 h-2.5" />
+                    ) : (
+                      <Keyboard className="w-2.5 h-2.5" />
+                    )}
+                    <span>Keys</span>
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -5260,22 +5732,13 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                           key={f.id}
                           type="button"
                           onClick={() => setP1Choice(idx)}
-                          className={`min-h-[40px] py-1.5 px-1 rounded text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
+                          className={`min-h-[68px] py-1.5 px-1 rounded-xl text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
                             p1Choice === idx
-                              ? 'bg-white text-black border-white font-bold'
+                              ? 'bg-[#251822] text-white border-[#f45577] font-bold ring-1 ring-[#f45577]/50'
                               : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
                           }`}
                         >
-                          <span className="flex items-center gap-1">
-                            <span
-                              className="w-2 h-2 rounded-full border border-black/30"
-                              style={{ backgroundColor: f.primary }}
-                            />
-                            <span
-                              className="w-2 h-2 rounded-full border border-black/30"
-                              style={{ backgroundColor: f.accent }}
-                            />
-                          </span>
+                          <FighterFaceLogo fighter={f.name} className="w-11 h-11 rounded-xl" />
                           <span>{f.name}</span>
                         </button>
                       ))}
@@ -5293,22 +5756,13 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                           key={f.id}
                           type="button"
                           onClick={() => setP2Choice(idx)}
-                          className={`min-h-[40px] py-1.5 px-1 rounded text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
+                          className={`min-h-[68px] py-1.5 px-1 rounded-xl text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
                             p2Choice === idx
-                              ? 'bg-white text-black border-white font-bold'
+                              ? 'bg-[#1d192b] text-white border-[#7c4dff] font-bold ring-1 ring-[#7c4dff]/50'
                               : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
                           }`}
                         >
-                          <span className="flex items-center gap-1">
-                            <span
-                              className="w-2 h-2 rounded-full border border-black/30"
-                              style={{ backgroundColor: f.primary }}
-                            />
-                            <span
-                              className="w-2 h-2 rounded-full border border-black/30"
-                              style={{ backgroundColor: f.accent }}
-                            />
-                          </span>
+                          <FighterFaceLogo fighter={f.name} className="w-11 h-11 rounded-xl" />
                           <span>{f.name}</span>
                         </button>
                       ))}
@@ -5349,89 +5803,206 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
 
           {/* Paused Overlay */}
           {matchState === 'PAUSED' && !showControlsModal && !showLeaderboardModal && (
-            <div className="absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 z-30 p-4">
-              <h4 className="text-2xl font-bold font-mono text-white">Paused</h4>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={togglePause}
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-white text-black font-semibold text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5 fill-black" />
-                  <span>Resume</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openLeaderboard}
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-amber-300 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trophy className="w-3.5 h-3.5" />
-                  <span>Leaderboard</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openControlsCustomizer}
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Keyboard className="w-3.5 h-3.5" />
-                  <span>Customize Keys</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    matchStateRef.current = 'TITLE_MENU';
-                    setMatchState('TITLE_MENU');
-                  }}
-                  className="min-h-[44px] px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-mono cursor-pointer"
-                >
-                  Arena &amp; Fighters
-                </button>
-                {isFullscreen && (
+            <div
+              id="street-clash-paused-overlay"
+              className="absolute inset-0 bg-black/78 backdrop-blur-sm flex items-center justify-center z-30 p-4"
+            >
+              <div className="animate-victory-popup w-full max-w-sm rounded-[24px] bg-[#181920]/96 border border-[#2d3040] p-5 text-center space-y-4 shadow-[0_20px_60px_rgba(0,0,0,0.75)]">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#f45577]/15 border border-[#f45577]/40 text-[#ff7d99] text-[10px] font-bold uppercase tracking-[0.18em]">
+                    <Pause className="w-3 h-3" />
+                    <span>Match Paused</span>
+                  </div>
+                  <h4 className="text-2xl font-extrabold text-white tracking-tight">Game Paused</h4>
+                  <p className="text-xs text-[#9b9ca6]">
+                    {p1Preset.name} vs {p2Preset.name} · Round {hud.round}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void exitFullscreen()}
-                    className="min-h-[44px] px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-mono inline-flex items-center gap-1.5 cursor-pointer"
+                    onClick={togglePause}
+                    className="min-h-[42px] px-5 py-2 rounded-full bg-[#f45577] hover:bg-[#ff6687] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-[0_8px_24px_rgba(244,85,119,0.38)]"
                   >
-                    <Minimize2 className="w-3.5 h-3.5" />
-                    <span>Exit Fullscreen</span>
+                    <Play className="w-3.5 h-3.5 fill-white" />
+                    <span>Resume Fight</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={startMatch}
+                    className="min-h-[42px] px-4 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#34374a] text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restart</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1 border-t border-[#262836]">
+                  <button
+                    type="button"
+                    onClick={openLeaderboard}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#131316] border border-[#282a36] text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>Leaderboard</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openControlsCustomizer}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#131316] border border-[#282a36] text-[#d2d4df] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Keyboard className="w-3.5 h-3.5" />
+                    <span>Keys</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      matchStateRef.current = 'TITLE_MENU';
+                      setMatchState('TITLE_MENU');
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#131316] border border-[#282a36] text-[#d2d4df] text-xs font-semibold cursor-pointer"
+                  >
+                    Arena Menu
+                  </button>
+                  {isFullscreen && (
+                    <button
+                      type="button"
+                      onClick={() => void exitFullscreen()}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#131316] border border-[#282a36] text-[#d2d4df] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Minimize2 className="w-3.5 h-3.5" />
+                      <span>Exit Fullscreen</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}
 
-          {/* Match Over Modal (Every Player Can Save / Update Their Best Score on Global & Local Leaderboard) */}
+          {/* Animated Victory / Match Over Popup */}
           {matchState === 'MATCH_OVER' && !showLeaderboardModal && (
-            <div className="absolute inset-0 bg-black/88 backdrop-blur-sm flex flex-col items-center justify-center p-4 sm:p-6 text-center z-30 overflow-y-auto">
+            <div
+              id="street-clash-victory-popup"
+              className="absolute inset-0 bg-black/82 backdrop-blur-md flex flex-col items-center justify-center p-3 sm:p-5 text-center z-30 overflow-y-auto"
+            >
               {(() => {
                 const isP2WinIn2P = mode === '2p' && hud.matchWinner === 'P2';
                 const playerWon = hud.matchWinner === 'P1' || isP2WinIn2P;
                 const winnerTag = isP2WinIn2P ? 'Player 2' : 'Player 1';
+                const winningFighter = hud.matchWinner === 'P2' ? p2Preset : p1Preset;
+                const popupBadgeText =
+                  mode === '2p'
+                    ? `${winnerTag.toUpperCase()} VICTORY!`
+                    : playerWon
+                    ? 'VICTORY!'
+                    : 'DEFEAT · CPU WINS';
                 return (
-                  <div className="w-full max-w-md space-y-3.5 my-auto">
-                    <div className="flex flex-col items-center space-y-1">
-                      <Trophy className="w-8 h-8 text-amber-400" />
-                      <div className="text-xl sm:text-3xl font-extrabold font-mono text-white leading-tight">
-                        {hud.bannerText}
+                  <div
+                    className={`animate-victory-popup w-full max-w-md rounded-[24px] bg-[#181920]/96 border p-4 sm:p-5 space-y-3.5 my-auto shadow-[0_24px_70px_rgba(0,0,0,0.8)] ${
+                      playerWon
+                        ? 'border-[#f59e0b]/65 shadow-[0_0_50px_rgba(245,158,11,0.22)]'
+                        : 'border-[#f45577]/55 shadow-[0_0_45px_rgba(244,85,119,0.2)]'
+                    }`}
+                  >
+                    {/* Victory / Defeat Header with Big Winner Character Face Logo */}
+                    <div className="flex flex-col items-center space-y-2">
+                      <div
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-[0.2em] ${
+                          playerWon
+                            ? 'bg-gradient-to-r from-[#f59e0b] to-[#f45577] text-white shadow-[0_6px_20px_rgba(245,158,11,0.35)]'
+                            : 'bg-[#f45577]/20 border border-[#f45577]/60 text-[#ff8aa3]'
+                        }`}
+                      >
+                        {playerWon ? <Crown className="w-3.5 h-3.5" /> : <Trophy className="w-3.5 h-3.5" />}
+                        <span>{popupBadgeText}</span>
                       </div>
-                      <div className="text-xs font-mono text-zinc-400 tabular-nums">
-                        {p1Preset.name} {hud.p1Wins} – {hud.p2Wins} {p2Preset.name}
-                        {' · '}
-                        <span className="text-amber-400 font-bold">
-                          {hud.winnerScore.toLocaleString()} PTS
+
+                      <div className="relative">
+                        <FighterFaceLogo
+                          fighter={winningFighter.name}
+                          className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border-2 shadow-xl ${
+                            playerWon ? 'border-[#f59e0b]' : 'border-[#f45577]'
+                          }`}
+                        />
+                        <span
+                          className={`absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full flex items-center justify-center shadow-md ${
+                            playerWon ? 'bg-[#f59e0b] text-[#131316]' : 'bg-[#f45577] text-white'
+                          }`}
+                        >
+                          <Trophy className="w-3.5 h-3.5" />
                         </span>
-                        {hud.winnerMaxCombo >= 2 && ` · ${hud.winnerMaxCombo}x Max Combo`}
-                        {hud.winnerPerfectRounds > 0 &&
-                          ` · ${hud.winnerPerfectRounds} Perfect`}
                       </div>
-                      <div className="text-[11px] font-mono text-zinc-500">
-                        Stage: {selectedArena.name}
+
+                      <div>
+                        <div className="text-xl sm:text-2xl font-extrabold text-white leading-tight tracking-tight">
+                          {hud.bannerText}
+                        </div>
+                        <div className="mt-1 flex items-center justify-center gap-2 flex-wrap">
+                          <span className="text-[11px] text-[#9b9ca6]">
+                            Stage: {selectedArena.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!soundEnabled) {
+                                onToggleSound();
+                              } else if (isVictorySongPlaying) {
+                                stopVictorySong();
+                              } else {
+                                playVictorySong(playerWon);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer ${
+                              isVictorySongPlaying
+                                ? 'bg-[#f45577]/20 border-[#f45577]/60 text-[#ff8aa3]'
+                                : 'bg-[#242632] border-[#34374a] text-[#d2d4df] hover:text-white'
+                            }`}
+                          >
+                            <Music className="w-3 h-3" />
+                            <span>
+                              {!soundEnabled
+                                ? 'Unmute Song'
+                                : isVictorySongPlaying
+                                ? 'Victory Song Playing'
+                                : 'Replay Victory Song'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Match Stats Summary Pills */}
+                      <div className="grid grid-cols-3 gap-2 w-full pt-0.5 tabular-nums">
+                        <div className="rounded-xl bg-[#131316] border border-[#272834] px-2.5 py-1.5">
+                          <div className="text-[9px] font-bold uppercase tracking-wider text-[#7c7e8c]">
+                            Rounds
+                          </div>
+                          <div className="text-xs sm:text-sm font-extrabold text-white">
+                            {hud.p1Wins} – {hud.p2Wins}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#131316] border border-[#272834] px-2.5 py-1.5">
+                          <div className="text-[9px] font-bold uppercase tracking-wider text-[#7c7e8c]">
+                            Score
+                          </div>
+                          <div className="text-xs sm:text-sm font-extrabold text-amber-400">
+                            {hud.winnerScore.toLocaleString()}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#131316] border border-[#272834] px-2.5 py-1.5">
+                          <div className="text-[9px] font-bold uppercase tracking-wider text-[#7c7e8c]">
+                            Max Combo
+                          </div>
+                          <div className="text-xs sm:text-sm font-extrabold text-[#f45577]">
+                            {hud.winnerMaxCombo}x
+                          </div>
+                        </div>
                       </div>
                     </div>
 
                     {scoreSubmitted ? (
                       <div
-                        className={`p-3 rounded-xl bg-zinc-900/90 border text-xs font-mono space-y-2 ${
+                        className={`p-3 rounded-xl bg-[#131316] border text-xs font-mono space-y-2 ${
                           globalPublishStatus === 'published'
                             ? 'border-emerald-500/40'
                             : 'border-amber-500/40'
@@ -5480,11 +6051,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     ) : (
                       <form
                         onSubmit={handleSaveLeaderboardScore}
-                        className="p-3 sm:p-3.5 rounded-xl bg-zinc-900/95 border border-zinc-800 space-y-2.5 text-left"
+                        className="p-3 rounded-xl bg-[#131316] border border-[#272834] space-y-2 text-left"
                       >
                         <label
                           htmlFor="sf-leaderboard-name-input"
-                          className="block text-[11px] font-mono text-zinc-300"
+                          className="block text-[11px] font-semibold text-[#d2d4df]"
                         >
                           {mode === '2p'
                             ? `${winnerTag} — Enter your name to save your Best Score`
@@ -5501,21 +6072,16 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                             maxLength={18}
                             placeholder="Enter your name"
                             autoComplete="nickname"
-                            className="sf-dark-input flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-700 text-white placeholder-zinc-500 text-xs font-mono focus:outline-none focus:border-amber-400"
+                            className="sf-dark-input flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#1b1c22] border border-[#323444] text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-[#f45577]"
                           />
                           <button
                             type="submit"
                             disabled={isPublishingGlobal}
-                            className="min-h-[42px] px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                            className="min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                           >
                             <Globe className="w-3.5 h-3.5" />
-                            <span>{isPublishingGlobal ? 'Saving...' : 'Save Best Score'}</span>
+                            <span>{isPublishingGlobal ? 'Saving...' : 'Save Score'}</span>
                           </button>
-                        </div>
-                        <div className="text-[10px] font-mono text-zinc-400">
-                          {authUser
-                            ? `Signed in as ${authUser.displayName || 'Player'} · Keeps your highest score for all visitors to see`
-                            : 'Saves your best score on this device and opens Google Sign-In to post globally.'}
                         </div>
                       </form>
                     )}
@@ -5524,7 +6090,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       <button
                         type="button"
                         onClick={startMatch}
-                        className="min-h-[44px] px-5 py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono inline-flex items-center gap-2 cursor-pointer"
+                        className="min-h-[40px] px-5 py-2 rounded-full bg-[#f45577] hover:bg-[#ff6687] text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-[0_8px_24px_rgba(244,85,119,0.35)]"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>Play Again</span>
@@ -5532,7 +6098,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       <button
                         type="button"
                         onClick={openLeaderboard}
-                        className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-amber-300 font-mono text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-4 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#323446] text-amber-300 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Trophy className="w-3.5 h-3.5" />
                         <span>Leaderboard</span>
@@ -5543,15 +6109,15 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                           matchStateRef.current = 'TITLE_MENU';
                           setMatchState('TITLE_MENU');
                         }}
-                        className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-200 font-mono text-xs cursor-pointer"
+                        className="min-h-[40px] px-4 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#323446] text-[#d2d4df] font-semibold text-xs cursor-pointer"
                       >
-                        Change Arena / Fighters
+                        Arena Menu
                       </button>
                       {isFullscreen && (
                         <button
                           type="button"
                           onClick={() => void exitFullscreen()}
-                          className="min-h-[44px] px-4 py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-mono text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[40px] px-3.5 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#323446] text-zinc-300 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <Minimize2 className="w-3.5 h-3.5" />
                           <span>Exit Fullscreen</span>
@@ -5565,278 +6131,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           )}
         </div>
 
-        {/* Organized Inline Match Setup Deck (Below Live Canvas when Inline on Title Menu — Big & Clean on Mobile/Tablet) */}
-        {!isFullscreen && matchState === 'TITLE_MENU' && (
-          <div className="p-3.5 sm:p-5 bg-zinc-950 border-t border-zinc-900 space-y-5">
-            {/* Step 1: Battle Arena Map Selector */}
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-mono font-semibold text-white">
-                  <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                  <span>1. Choose Battle Arena</span>
-                </div>
-
-                {/* Mode & Difficulty inline toggles */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-mono">
-                    <button
-                      type="button"
-                      onClick={() => setMode('cpu')}
-                      className={`min-h-[34px] px-3 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        mode === 'cpu' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Cpu className="w-3.5 h-3.5" />
-                      <span>1P vs CPU</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMode('2p')}
-                      className={`min-h-[34px] px-3 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        mode === '2p' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      <Users className="w-3.5 h-3.5" />
-                      <span>2P Versus</span>
-                    </button>
-                  </div>
-
-                  {mode === 'cpu' && (
-                    <div className="inline-flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-mono">
-                      {(['rookie', 'fighter', 'master'] as const).map((lvl) => (
-                        <button
-                          key={lvl}
-                          type="button"
-                          onClick={() => setDifficulty(lvl)}
-                          className={`min-h-[34px] px-2.5 py-1 rounded-md capitalize transition-colors cursor-pointer ${
-                            difficulty === lvl
-                              ? 'bg-zinc-700 text-white font-semibold'
-                              : 'text-zinc-400 hover:text-white'
-                          }`}
-                        >
-                          {lvl}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {ARENAS.map((arena) => {
-                  const isSelected = arenaChoice === arena.id;
-                  return (
-                    <button
-                      key={arena.id}
-                      type="button"
-                      onClick={() => setArenaChoice(arena.id)}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-zinc-900 border-amber-400 shadow-lg shadow-amber-500/10'
-                          : 'bg-black/60 border-zinc-850 hover:border-zinc-700'
-                      }`}
-                    >
-                      <div className={`h-2 w-full rounded-full bg-gradient-to-r ${arena.swatch} mb-2.5`} />
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs sm:text-sm font-bold text-white truncate">
-                          {arena.name}
-                        </span>
-                        {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
-                      </div>
-                      <p className="text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
-                        {arena.subtitle}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Step 2: Distinct Fighter Roster Selection */}
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-mono font-semibold text-white">
-                <Swords className="w-3.5 h-3.5 text-amber-400" />
-                <span>2. Pick Distinct Fighters</span>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {/* Player 1 Roster */}
-                <div className="p-3 sm:p-3.5 rounded-xl bg-black/50 border border-zinc-850 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="text-zinc-400">
-                      Player 1:{' '}
-                      <strong className="text-white">{p1Preset.name}</strong> · {p1Preset.style}
-                    </span>
-                    <span className="text-[10px] text-amber-400 truncate">
-                      {p1Preset.specialName}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {FIGHTERS.map((f, idx) => {
-                      const active = p1Choice === idx;
-                      const spdPct = Math.round(((f.speed - 3.2) / 2.2) * 100);
-                      const pwrPct = Math.round(((f.power - 0.75) / 0.5) * 100);
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setP1Choice(idx)}
-                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer space-y-1.5 ${
-                            active
-                              ? 'bg-zinc-900 border-white text-white'
-                              : 'bg-zinc-950 border-zinc-850 text-zinc-300 hover:border-zinc-700'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-mono font-bold text-white">{f.name}</span>
-                            <span className="flex items-center gap-1 shrink-0">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
-                                style={{ backgroundColor: f.primary }}
-                              />
-                              <span
-                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
-                                style={{ backgroundColor: f.accent }}
-                              />
-                            </span>
-                          </div>
-                          <div className="text-[10px] font-mono text-zinc-400 truncate">
-                            {f.style}
-                          </div>
-                          <div className="space-y-1 pt-0.5">
-                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
-                              <span className="w-6">SPD</span>
-                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                                <div
-                                  className="h-full bg-sky-400"
-                                  style={{ width: `${Math.min(100, Math.max(25, spdPct))}%` }}
-                                />
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
-                              <span className="w-6">PWR</span>
-                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                                <div
-                                  className="h-full bg-amber-400"
-                                  style={{ width: `${Math.min(100, Math.max(25, pwrPct))}%` }}
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* CPU / Player 2 Roster */}
-                <div className="p-3 sm:p-3.5 rounded-xl bg-black/50 border border-zinc-850 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="text-zinc-400">
-                      {mode === 'cpu' ? 'CPU Opponent' : 'Player 2'}:{' '}
-                      <strong className="text-white">{p2Preset.name}</strong> · {p2Preset.style}
-                    </span>
-                    <span className="text-[10px] text-amber-400 truncate">
-                      {p2Preset.specialName}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {FIGHTERS.map((f, idx) => {
-                      const active = p2Choice === idx;
-                      const spdPct = Math.round(((f.speed - 3.2) / 2.2) * 100);
-                      const pwrPct = Math.round(((f.power - 0.75) / 0.5) * 100);
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setP2Choice(idx)}
-                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer space-y-1.5 ${
-                            active
-                              ? 'bg-zinc-900 border-amber-400 text-white'
-                              : 'bg-zinc-950 border-zinc-850 text-zinc-300 hover:border-zinc-700'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-mono font-bold text-white">{f.name}</span>
-                            <span className="flex items-center gap-1 shrink-0">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
-                                style={{ backgroundColor: f.primary }}
-                              />
-                              <span
-                                className="w-2.5 h-2.5 rounded-full border border-zinc-700"
-                                style={{ backgroundColor: f.accent }}
-                              />
-                            </span>
-                          </div>
-                          <div className="text-[10px] font-mono text-zinc-400 truncate">
-                            {f.style}
-                          </div>
-                          <div className="space-y-1 pt-0.5">
-                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
-                              <span className="w-6">SPD</span>
-                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                                <div
-                                  className="h-full bg-sky-400"
-                                  style={{ width: `${Math.min(100, Math.max(25, spdPct))}%` }}
-                                />
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-zinc-500">
-                              <span className="w-6">PWR</span>
-                              <div className="flex-1 h-1 rounded-full bg-zinc-800 overflow-hidden">
-                                <div
-                                  className="h-full bg-amber-400"
-                                  style={{ width: `${Math.min(100, Math.max(25, pwrPct))}%` }}
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Step 3: Action Bar */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-1 border-t border-zinc-900">
-              <button
-                type="button"
-                onClick={startMatch}
-                id="start-street-fighter-btn"
-                className="min-h-[48px] px-6 py-3 rounded-xl bg-white hover:bg-zinc-200 text-black font-bold text-xs sm:text-sm font-mono inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg"
-              >
-                <Swords className="w-4 h-4" />
-                <span>Start Fight (Fullscreen)</span>
-              </button>
-
-              <div className="grid grid-cols-2 sm:flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openLeaderboard}
-                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-300 font-mono text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>Global Board</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={openControlsCustomizer}
-                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 font-mono text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {isMobileOrTablet ? (
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                  ) : (
-                    <Keyboard className="w-3.5 h-3.5" />
-                  )}
-                  <span>{isMobileOrTablet ? 'Touch & Keys' : 'Customize Keys'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Inline Match Setup moved below Top Hero Row to match Reference Dashboard Layout */}
 
         {/* Fullscreen Portrait Handheld Controller Deck (Android, iOS & Tablet ONLY) */}
         {isMobileOrTablet && isFullscreen && isPortrait && (
@@ -6565,6 +6860,25 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             ) : (
               /* Computer / Desktop Clean Keyboard Action Strip (No Touch Cursor/Pad) */
               <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
+                {(matchState === 'FIGHTING' || matchState === 'PAUSED') && (
+                  <button
+                    type="button"
+                    onClick={togglePause}
+                    className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#f45577] hover:bg-[#ff6687] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {matchState === 'PAUSED' ? (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-white" />
+                        <span>Resume</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>Pause</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={openControlsCustomizer}
@@ -6574,7 +6888,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   <span>Customize Keys</span>
                 </button>
                 <span className="text-[11px] font-mono text-zinc-400">
-                  Esc Pause · Hold away to auto-block
+                  P / Esc Pause · Hold away to auto-block
                 </span>
               </div>
             )}
@@ -6610,125 +6924,489 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         )}
       </div>
 
-      {/* Inline Global Leaderboard & Match Record Panel (Shows Every Player's Best Score) */}
-      {!isFullscreen && (
-        <div
-          id="street-fighter-leaderboard-card"
-          className="rounded-2xl bg-zinc-950 border border-zinc-850 p-4 sm:p-5 space-y-3.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Globe className="w-4 h-4 text-amber-400 shrink-0" />
-              <div>
-                <h4 className="text-xs sm:text-sm font-bold text-white font-mono">
-                  {leaderboardScope === 'global'
-                    ? `All Players Leaderboard · Best Score (${globalLeaderboard.length})`
-                    : `This Device · Best Score (${leaderboard.length})`}
+        {/* Right Column: Reference "Top Streamer" Style Top Fighters Leaderboard Panel */}
+        {!isFullscreen && (
+          <div
+            id="street-fighter-leaderboard-card"
+            className="lg:col-span-4 rounded-[24px] bg-[#1b1c22] border border-[#272832] p-4 sm:p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-3.5">
+              {/* Top Fighters Header + Compact Global/Device Toggle */}
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+                  Top Fighters
                 </h4>
-                <div className="text-[11px] font-mono text-zinc-400 tabular-nums">
-                  Your Record: {matchRecord.wins}W · {matchRecord.losses}L
-                  {matchRecord.draws > 0 ? ` · ${matchRecord.draws}D` : ''} · Personal Best{' '}
-                  <strong className="text-amber-400">{matchRecord.bestScore.toLocaleString()}</strong>
+                <div className="inline-flex bg-[#131316] p-0.5 rounded-full border border-[#272832] text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardScope('global')}
+                    className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                      leaderboardScope === 'global'
+                        ? 'bg-[#f45577] text-white'
+                        : 'text-[#8a8b99] hover:text-white'
+                    }`}
+                  >
+                    Global
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardScope('local')}
+                    className={`px-2.5 py-1 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
+                      leaderboardScope === 'local'
+                        ? 'bg-[#f45577] text-white'
+                        : 'text-[#8a8b99] hover:text-white'
+                    }`}
+                  >
+                    Device
+                  </button>
+                </div>
+              </div>
+
+              {/* Ranked Top Fighters Rows (Mirrors Top Streamer Card Anatomy) */}
+              {leaderboardScope === 'global' && globalLoading ? (
+                <p className="text-xs text-[#8a8b99] py-6 text-center">
+                  Syncing live fighter rankings...
+                </p>
+              ) : activeLeaderboard.length === 0 ? (
+                <div className="py-6 text-center space-y-2 rounded-2xl bg-[#15151a] border border-[#24252f] px-3">
+                  <Crown className="w-6 h-6 text-[#f59e0b] mx-auto" />
+                  <p className="text-xs text-[#c5c7d2] font-semibold">
+                    Claim the #1 Fighter Crown
+                  </p>
+                  <p className="text-[11px] text-[#7c7e8c]">
+                    Finish a 1v1 match and save your score to appear on the board.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[260px] overflow-y-auto pr-0.5">
+                  {activeLeaderboard.slice(0, 5).map((entry, idx) => {
+                    const rank = idx + 1;
+                    const isCurrentUser =
+                      Boolean(authUser?.uid) && entry.authorId === authUser?.uid;
+                    const avatarColor = getFighterAvatarBg(entry.fighter);
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`flex items-center justify-between gap-2.5 p-2.5 rounded-2xl transition-colors ${
+                          savedEntryId === entry.id || isCurrentUser
+                            ? 'bg-[#f45577]/12 border border-[#f45577]/35'
+                            : 'bg-[#15151a] border border-transparent hover:border-[#2a2c38]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-6 flex items-center justify-center shrink-0 tabular-nums">
+                            {rank === 1 ? (
+                              <Crown className="w-4 h-4 text-[#f59e0b]" />
+                            ) : (
+                              <span
+                                className={`text-xs font-bold ${
+                                  rank <= 3 ? 'text-[#c8c9d4]' : 'text-[#6c6d7a]'
+                                }`}
+                              >
+                                {String(rank).padStart(2, '0')}
+                              </span>
+                            )}
+                          </div>
+
+                          {isCurrentUser && authUser?.photoURL ? (
+                            <div
+                              className="w-11 h-11 rounded-2xl overflow-hidden flex items-center justify-center shrink-0 border-2 border-[#313344]"
+                              style={{ backgroundColor: avatarColor }}
+                            >
+                              <img
+                                src={authUser.photoURL}
+                                alt={entry.playerName}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          ) : (
+                            <FighterFaceLogo
+                              fighter={entry.fighter}
+                              className="w-11 h-11 rounded-2xl border-2 border-[#313344]"
+                            />
+                          )}
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs font-bold text-white truncate">
+                                {entry.playerName}
+                              </span>
+                              <BadgeCheck className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
+                            </div>
+                            <div className="text-[11px] text-[#8a8b99] tabular-nums truncate">
+                              {entry.score.toLocaleString()} PTS · {entry.roundsRecord}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 whitespace-nowrap ${getFighterBadgeTone(
+                            entry.fighter
+                          )}`}
+                        >
+                          {entry.fighter}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Personal High Score Strip */}
+            <div className="pt-3 border-t border-[#262732] flex items-center justify-between gap-2.5 text-[11px] text-[#9b9ca6] tabular-nums">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {authUser?.photoURL ? (
+                  <div className="w-10 h-10 rounded-2xl overflow-hidden border border-[#f45577]/70 bg-[#242530] shrink-0">
+                    <img
+                      src={authUser.photoURL}
+                      alt="Personal High Score Avatar"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <FighterFaceLogo
+                    fighter={p1Preset.name}
+                    className="w-10 h-10 rounded-2xl border border-[#f45577]/70"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#f45577] leading-none">
+                    Your Best
+                  </div>
+                  <div className="text-xs font-extrabold text-white truncate mt-0.5">
+                    {matchRecord.bestScore.toLocaleString()} PTS
+                  </div>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <div>
+                  <strong className="text-[#2dd48f]">{matchRecord.wins}W</strong>
+                  {' · '}
+                  <strong className="text-[#f45577]">{matchRecord.losses}L</strong>
+                </div>
+                <div className="text-[10px] text-[#8a8b99]">
+                  Max Combo <strong className="text-white">{matchRecord.bestCombo}x</strong>
                 </div>
               </div>
             </div>
+          </div>
+        )}
+      </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-mono">
-                <button
-                  type="button"
-                  onClick={() => setLeaderboardScope('global')}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                    leaderboardScope === 'global'
-                      ? 'bg-white text-black font-semibold'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  Global ({globalLeaderboard.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLeaderboardScope('local')}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                    leaderboardScope === 'local'
-                      ? 'bg-white text-black font-semibold'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  Device ({leaderboard.length})
-                </button>
+      {/* Reference-Style "TRENDING / #Battle Arena Stages" + "Pick Your Fighters" Sections */}
+      {isInlineTitle && (
+        <div className="space-y-6">
+          {/* Battle Arena Stages Section (Mirrors TRENDING / #Play With Valorant + 3 Streaming Cards) */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#7c7e8c]">
+                  TRENDING
+                </div>
+                <h4 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight mt-0.5">
+                  #Battle Arena Stages
+                </h4>
               </div>
 
               <button
                 type="button"
                 onClick={openLeaderboard}
-                className="min-h-[34px] px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-amber-400 hover:text-amber-300 text-[11px] font-mono font-semibold transition-colors cursor-pointer"
+                className="text-xs font-bold text-[#f45577] hover:text-[#ff7d99] transition-colors cursor-pointer"
               >
-                Full Board
+                View All
               </button>
             </div>
-          </div>
 
-          {leaderboardScope === 'global' && globalLoading ? (
-            <p className="text-xs font-mono text-zinc-400 py-2">
-              Syncing live global leaderboard...
-            </p>
-          ) : activeLeaderboard.length === 0 ? (
-            <p className="text-xs font-mono text-zinc-400">
-              {leaderboardScope === 'global'
-                ? 'No player scores yet. Finish a 1v1 match and save your name to claim #1 on the board!'
-                : 'No scores saved on this device yet. Play a 1v1 match to record your Best Score.'}
-            </p>
-          ) : (
-            <div className="max-h-80 overflow-y-auto divide-y divide-zinc-900 border-t border-zinc-900 pr-1">
-              {activeLeaderboard.map((entry, idx) => {
-                const rank = idx + 1;
-                const isCurrentUser =
-                  Boolean(authUser?.uid) && entry.authorId === authUser?.uid;
-                const rankClass =
-                  rank === 1
-                    ? 'text-amber-400 font-bold'
-                    : rank === 2
-                    ? 'text-zinc-200 font-bold'
-                    : rank === 3
-                    ? 'text-orange-400 font-bold'
-                    : 'text-zinc-500';
+            {/* Coral-Underlined Mode Tabs (Left) + Dark Filter-Style Difficulty Switcher (Right) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#24252f] pb-3">
+              <div className="flex items-center gap-6">
+                <button
+                  type="button"
+                  onClick={() => setMode('cpu')}
+                  className={`relative pb-2 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    mode === 'cpu' ? 'text-[#f45577]' : 'text-[#7c7e8c] hover:text-white'
+                  }`}
+                >
+                  <Cpu className="w-3.5 h-3.5" />
+                  <span>1P vs CPU</span>
+                  {mode === 'cpu' && (
+                    <span className="absolute inset-x-0 -bottom-[13px] h-[2px] rounded-full bg-[#f45577]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('2p')}
+                  className={`relative pb-2 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    mode === '2p' ? 'text-[#f45577]' : 'text-[#7c7e8c] hover:text-white'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>2P Versus</span>
+                  {mode === '2p' && (
+                    <span className="absolute inset-x-0 -bottom-[13px] h-[2px] rounded-full bg-[#f45577]" />
+                  )}
+                </button>
+              </div>
+
+              {mode === 'cpu' && (
+                <div className="inline-flex items-center gap-1 bg-[#1b1c22] p-1 rounded-xl border border-[#272832] text-xs">
+                  {(['rookie', 'fighter', 'master'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setDifficulty(lvl)}
+                      className={`px-3 py-1.5 rounded-lg capitalize font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        difficulty === lvl
+                          ? 'bg-[#2a2c38] text-white'
+                          : 'text-[#8a8b99] hover:text-white'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 3-Column Original In-Game Map Background Screenshot Cards + Simple Theme Logo */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {ARENAS.map((arena, idx) => {
+                const isSelected = arenaChoice === arena.id;
+                const snapshotUrl = arenaSnapshots[arena.id];
                 return (
-                  <div
-                    key={entry.id}
-                    className={`py-2.5 px-2 rounded-lg flex items-center justify-between gap-3 text-xs font-mono ${
-                      savedEntryId === entry.id || isCurrentUser
-                        ? 'bg-amber-400/10 text-white'
-                        : 'text-zinc-300'
-                    }`}
+                  <button
+                    key={arena.id}
+                    type="button"
+                    onClick={() => setArenaChoice(arena.id)}
+                    className="group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f45577] rounded-2xl transition-all"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={`w-7 shrink-0 tabular-nums ${rankClass}`}>#{rank}</span>
-                      <span className="font-semibold text-white truncate">{entry.playerName}</span>
-                      {isCurrentUser && (
-                        <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/30 shrink-0">
-                          You
-                        </span>
+                    {/* Live-Captured Screenshot of the Original In-Game Map Background */}
+                    <div
+                      className={`relative aspect-[16/10] w-full rounded-2xl bg-gradient-to-br ${arena.swatch} overflow-hidden transition-all duration-200 ${
+                        isSelected
+                          ? 'ring-2 ring-[#f45577] shadow-[0_14px_32px_rgba(244,85,119,0.24)]'
+                          : 'ring-1 ring-[#272832] group-hover:ring-[#43465c]'
+                      }`}
+                    >
+                      {snapshotUrl && (
+                        <img
+                          src={snapshotUrl}
+                          alt={`${arena.name} in-game stage background`}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
                       )}
-                      <span className="text-[11px] text-zinc-400 truncate hidden sm:inline">
-                        {entry.fighter} · {entry.arena || 'Chinese New Year'} · {entry.roundsRecord}
+                      <span
+                        className={`absolute top-2.5 right-2.5 z-10 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-md ${
+                          isSelected ? 'bg-[#f45577]' : 'bg-[#131316]/80 border border-white/15'
+                        }`}
+                      >
+                        {isSelected ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Active</span>
+                          </>
+                        ) : (
+                          <span>Stage 0{idx + 1}</span>
+                        )}
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0 tabular-nums">
-                      {entry.maxCombo >= 2 && (
-                        <span className="text-[11px] text-zinc-500 hidden md:inline">
-                          {entry.maxCombo}x combo
-                        </span>
-                      )}
-                      <span className="font-bold text-amber-400">
-                        {entry.score.toLocaleString()}
-                      </span>
+
+                    {/* Clean Simple Row: Original Background Theme Logo + Map Details (No Character Logo) */}
+                    <div className="mt-3 flex items-center gap-3 px-0.5">
+                      <ArenaThemeLogo
+                        arenaId={arena.id}
+                        className={`w-10 h-10 rounded-xl border-2 shadow-sm ${
+                          isSelected ? 'border-[#f45577]' : 'border-[#2c2e3d]'
+                        }`}
+                      />
+
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f45577] text-white text-[10px] font-bold leading-none shrink-0 whitespace-nowrap">
+                            {arena.stageTag}
+                          </span>
+                          <span className="text-[10px] font-semibold text-[#8a8b99]">
+                            Stage 0{idx + 1}
+                          </span>
+                        </div>
+                        <div
+                          className={`text-sm font-extrabold leading-snug truncate transition-colors ${
+                            isSelected
+                              ? 'text-white'
+                              : 'text-[#f1f2f7] group-hover:text-[#ff859f]'
+                          }`}
+                        >
+                          {arena.name}
+                        </div>
+                        <div className="text-[11px] font-medium text-[#7c7e8c] truncate">
+                          {arena.subtitle}
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
-          )}
+          </div>
+
+          {/* Fighter Roster Section with Enlarged Character Face Logos */}
+          <div className="space-y-3.5">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#7c7e8c]">
+                FIGHTER ROSTER
+              </div>
+              <h4 className="text-lg sm:text-xl font-extrabold text-white tracking-tight mt-0.5">
+                Pick Your Fighters
+              </h4>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Player 1 Roster Card */}
+              <div className="p-4 sm:p-5 rounded-[22px] bg-[#1b1c22] border border-[#272832] space-y-3.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-[#9b9ca6]">
+                    Player 1:{' '}
+                    <strong className="text-white font-bold">{p1Preset.name}</strong> · {p1Preset.style}
+                  </span>
+                  <span className="text-[11px] font-bold text-[#f45577] truncate">
+                    {p1Preset.specialName}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {FIGHTERS.map((f, idx) => {
+                    const active = p1Choice === idx;
+                    const spdPct = Math.round(((f.speed - 3.2) / 2.2) * 100);
+                    const pwrPct = Math.round(((f.power - 0.75) / 0.5) * 100);
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setP1Choice(idx)}
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-2.5 ${
+                          active
+                            ? 'bg-[#231922] border-[#f45577] ring-1 ring-[#f45577]/40 text-white'
+                            : 'bg-[#15151a] border-[#272832] text-[#c8cad6] hover:border-[#3e4054]'
+                        }`}
+                      >
+                        <div className="flex flex-col items-center text-center gap-1.5">
+                          <FighterFaceLogo
+                            fighter={f.name}
+                            className={`w-16 h-16 rounded-2xl border-2 shadow-md transition-transform ${
+                              active
+                                ? 'border-[#f45577] scale-105'
+                                : 'border-[#2c2e3d] group-hover:scale-105'
+                            }`}
+                          />
+                          <div>
+                            <div className="text-xs font-extrabold text-white leading-tight">
+                              {f.name}
+                            </div>
+                            <div className="text-[10px] text-[#8a8b99] truncate max-w-[110px]">
+                              {f.style}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="space-y-1 pt-0.5">
+                          <div className="flex items-center gap-1.5 text-[9px] font-bold text-[#7c7e8c]">
+                            <span className="w-6">SPD</span>
+                            <div className="flex-1 h-1 rounded-full bg-[#272834] overflow-hidden">
+                              <div
+                                className="h-full bg-[#7c4dff]"
+                                style={{ width: `${Math.min(100, Math.max(25, spdPct))}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[9px] font-bold text-[#7c7e8c]">
+                            <span className="w-6">PWR</span>
+                            <div className="flex-1 h-1 rounded-full bg-[#272834] overflow-hidden">
+                              <div
+                                className="h-full bg-[#f45577]"
+                                style={{ width: `${Math.min(100, Math.max(25, pwrPct))}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* CPU / Player 2 Roster Card */}
+              <div className="p-4 sm:p-5 rounded-[22px] bg-[#1b1c22] border border-[#272832] space-y-3.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-[#9b9ca6]">
+                    {mode === 'cpu' ? 'CPU Opponent' : 'Player 2'}:{' '}
+                    <strong className="text-white font-bold">{p2Preset.name}</strong> · {p2Preset.style}
+                  </span>
+                  <span className="text-[11px] font-bold text-[#a78bfa] truncate">
+                    {p2Preset.specialName}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {FIGHTERS.map((f, idx) => {
+                    const active = p2Choice === idx;
+                    const spdPct = Math.round(((f.speed - 3.2) / 2.2) * 100);
+                    const pwrPct = Math.round(((f.power - 0.75) / 0.5) * 100);
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setP2Choice(idx)}
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-2.5 ${
+                          active
+                            ? 'bg-[#1d192b] border-[#7c4dff] ring-1 ring-[#7c4dff]/45 text-white'
+                            : 'bg-[#15151a] border-[#272832] text-[#c8cad6] hover:border-[#3e4054]'
+                        }`}
+                      >
+                        <div className="flex flex-col items-center text-center gap-1.5">
+                          <FighterFaceLogo
+                            fighter={f.name}
+                            className={`w-16 h-16 rounded-2xl border-2 shadow-md transition-transform ${
+                              active
+                                ? 'border-[#7c4dff] scale-105'
+                                : 'border-[#2c2e3d] group-hover:scale-105'
+                            }`}
+                          />
+                          <div>
+                            <div className="text-xs font-extrabold text-white leading-tight">
+                              {f.name}
+                            </div>
+                            <div className="text-[10px] text-[#8a8b99] truncate max-w-[110px]">
+                              {f.style}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="space-y-1 pt-0.5">
+                          <div className="flex items-center gap-1.5 text-[9px] font-bold text-[#7c7e8c]">
+                            <span className="w-6">SPD</span>
+                            <div className="flex-1 h-1 rounded-full bg-[#272834] overflow-hidden">
+                              <div
+                                className="h-full bg-[#7c4dff]"
+                                style={{ width: `${Math.min(100, Math.max(25, spdPct))}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[9px] font-bold text-[#7c7e8c]">
+                            <span className="w-6">PWR</span>
+                            <div className="flex-1 h-1 rounded-full bg-[#272834] overflow-hidden">
+                              <div
+                                className="h-full bg-[#f45577]"
+                                style={{ width: `${Math.min(100, Math.max(25, pwrPct))}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>
