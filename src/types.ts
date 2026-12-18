@@ -53,3 +53,37 @@ export interface ContactFormData {
   inquiryType: 'collaboration' | 'internship' | 'job' | 'freelance' | 'general';
   message: string;
 }
+
+export type AcademicCredentialCategory = 'marksheet' | 'frontend' | 'honor';
+
+export interface SubjectMark {
+  code: string;
+  subject: string;
+  theoryMarks: number;
+  theoryMax: number;
+  practicalMarks?: number;
+  practicalMax?: number;
+  credits: number;
+  grade: string;
+}
+
+export interface AcademicCredential {
+  id: string;
+  category: AcademicCredentialCategory;
+  categoryLabel: string;
+  title: string;
+  shortTitle: string;
+  issuer: string;
+  authorityNote: string;
+  issuedDate: string;
+  credentialCode: string;
+  scoreLabel: string;
+  scoreDetail: string;
+  status: string;
+  summary: string;
+  skills: string[];
+  highlights: string[];
+  subjects?: SubjectMark[];
+  verificationUrl?: string;
+}
+

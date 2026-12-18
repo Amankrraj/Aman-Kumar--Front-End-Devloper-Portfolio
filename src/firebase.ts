@@ -14,7 +14,7 @@ let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(
     app,
-    { experimentalForceLongPolling: true },
+    { experimentalAutoDetectLongPolling: true },
     firebaseConfig.firestoreDatabaseId
   );
 } catch {
@@ -84,14 +84,11 @@ export async function signOutUser() {
   return signOut(auth);
 }
 
-async function testConnection() {
+export async function verifyFirestoreConnection(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+    await getDocFromServer(doc(db, 'leaderboard', '__health__'));
+    return true;
+  } catch {
+    return false;
   }
 }
-
-testConnection();

@@ -14,6 +14,22 @@ import { ProjectCardSkeleton } from './ProjectCardSkeleton';
 import { GitHubStatsCard } from './GitHubStatsCard';
 import { ProjectPreviewModal } from './ProjectPreviewModal';
 import { playUiClick, playUiPing, playUiPop } from '../utils/audioFeedback';
+import {
+  fetchGitHubReposCached,
+  getCachedRepos,
+  GitHubRepoSummary,
+} from '../utils/githubCache';
+
+const normalizeExternalUrl = (raw?: string | null): string | undefined => {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.includes('.') && !trimmed.includes(' ')) {
+    return `https://${trimmed.replace(/^\/+/, '')}`;
+  }
+  return undefined;
+};
 
 export const ProjectGallery: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>(fallbackProjects);
@@ -23,32 +39,22 @@ export const ProjectGallery: React.FC = () => {
   const [lastSyncTime, setLastSyncTime] = useState<string>('Just now');
   const [selectedPreviewProject, setSelectedPreviewProject] = useState<Project | null>(null);
 
-  // Fetch real GitHub repos dynamically
-  const fetchGitHubRepos = async () => {
-    setLoading(true);
+  // Fetch real GitHub repos dynamically with smart cache & rate-limit guard
+  const fetchGitHubRepos = async (forceRefresh = false) => {
+    const existingCache = getCachedRepos();
+    if (!forceRefresh && !existingCache) {
+      setLoading(true);
+    } else if (forceRefresh) {
+      setLoading(true);
+    }
     const startTime = Date.now();
     try {
-      const response = await fetch(
-        `https://api.github.com/users/${studentProfile.githubUsername}/repos?sort=updated&per_page=30`
-      );
-      if (!response.ok) {
-        throw new Error(`GitHub API returned status ${response.status}`);
-      }
-      const repos = await response.json();
-      if (Array.isArray(repos)) {
-        const mergedProjects: Project[] = repos.map((repo: {
-          id: number;
-          name: string;
-          description: string | null;
-          html_url: string;
-          homepage: string | null;
-          has_pages?: boolean;
-          stargazers_count: number;
-          forks_count: number;
-          language: string | null;
-          topics: string[];
-          updated_at: string;
-        }) => {
+      const result = await fetchGitHubReposCached(studentProfile.githubUsername, {
+        forceRefresh,
+      });
+
+      if (Array.isArray(result.repos) && result.repos.length > 0) {
+        const mergedProjects: Project[] = result.repos.map((repo: GitHubRepoSummary) => {
           const existing = fallbackProjects.find(
             (p) => p.name.toLowerCase() === repo.name.toLowerCase()
           );
@@ -62,45 +68,78 @@ export const ProjectGallery: React.FC = () => {
           else if (language === 'TypeScript' || language === 'TS') languageColor = '#e4e4e7';
           else if (language === 'CSS') languageColor = '#a1a1aa';
 
+          const normalizedHomepage = normalizeExternalUrl(repo.homepage);
           const pagesUrl = repo.has_pages
             ? `https://${studentProfile.githubUsername.toLowerCase()}.github.io/${repo.name}/`
             : undefined;
 
+          const cleanedRepoDesc =
+            repo.description && repo.description.trim().toLowerCase() !== 'click to visit on'
+              ? repo.description.trim()
+              : null;
+
           return {
             id: repo.id,
             name: repo.name,
-            title: existing ? existing.title : repo.name.replace(/[-_]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-            description: repo.description || (existing ? existing.description : 'Open-source repository built by Aman Kumar.'),
-            detailedDescription: existing ? existing.detailedDescription : (repo.description || 'Developed during BCA coursework and independent front-end exploration, prioritizing responsive design and clean code.'),
+            title: existing
+              ? existing.title
+              : repo.name.replace(/[-_]/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
+            description:
+              cleanedRepoDesc ||
+              (existing
+                ? existing.description
+                : `Interactive ${language} web project published by Aman Kumar.`),
+            detailedDescription: existing
+              ? existing.detailedDescription
+              : cleanedRepoDesc ||
+                'Developed during BCA coursework and independent front-end exploration, prioritizing responsive design and clean code.',
             language,
             languageColor: existing ? existing.languageColor : languageColor,
             stars: repo.stargazers_count,
             forks: repo.forks_count,
             repoUrl: repo.html_url,
-            liveUrl: repo.homepage || pagesUrl || (existing ? existing.liveUrl : repo.html_url),
-            topics: repo.topics && repo.topics.length > 0 ? repo.topics : (existing ? existing.topics : ['web', 'front-end']),
+            liveUrl: normalizedHomepage || pagesUrl || (existing ? existing.liveUrl : repo.html_url),
+            topics:
+              repo.topics && repo.topics.length > 0
+                ? repo.topics
+                : existing
+                ? existing.topics
+                : ['web', 'front-end'],
             category: existing ? existing.category : 'web',
             featured: existing ? existing.featured : repo.stargazers_count > 0 || Boolean(repo.has_pages),
-            highlights: existing ? existing.highlights : [
-              'Clean modular structure',
-              'Responsive mobile layout',
-              'Git version controlled'
-            ],
+            highlights: existing
+              ? existing.highlights
+              : ['Clean modular structure', 'Responsive mobile layout', 'Git version controlled'],
             previewGradient: existing ? existing.previewGradient : 'from-zinc-900 to-black',
-            updatedAt: repo.updated_at ? new Date(repo.updated_at).toLocaleDateString() : undefined
+            updatedAt: repo.updated_at ? new Date(repo.updated_at).toLocaleDateString() : undefined,
           };
         });
 
         mergedProjects.sort((a, b) => (b.featured ? 1 : 0) - (a.featured ? 1 : 0));
         setProjects(mergedProjects);
-        setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+
+        if (result.rateLimited) {
+          setLastSyncTime('Cached snapshot');
+        } else if (result.fromCache && result.cachedAt) {
+          setLastSyncTime(
+            new Date(result.cachedAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          );
+        } else {
+          setLastSyncTime(
+            new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          );
+        }
+      } else if (result.rateLimited) {
+        setLastSyncTime('Cached snapshot');
       }
-    } catch (err: unknown) {
-      console.warn('GitHub sync notice:', err);
+    } catch {
+      // Fall back silently to curated fallbackProjects when offline
     } finally {
-      // Ensure smooth skeleton visibility to prevent visual flickering
       const elapsed = Date.now() - startTime;
-      const remainingDelay = Math.max(0, 650 - elapsed);
+      const remainingDelay = existingCache && !forceRefresh ? 0 : Math.max(0, 400 - elapsed);
       setTimeout(() => {
         setLoading(false);
       }, remainingDelay);
@@ -108,7 +147,7 @@ export const ProjectGallery: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchGitHubRepos();
+    void fetchGitHubRepos(false);
   }, []);
 
   // Filter projects
@@ -168,7 +207,7 @@ export const ProjectGallery: React.FC = () => {
               type="button"
               onClick={() => {
                 playUiPing();
-                fetchGitHubRepos();
+                void fetchGitHubRepos(true);
               }}
               disabled={loading}
               id="refresh-github-repos-btn"

@@ -59,11 +59,13 @@ const GRID_SIZE = 20; // 20x20 grid
 interface DevArcadeGameProps {
   soundEnabled?: boolean;
   onToggleSound?: () => void;
+  onGameActiveChange?: (active: boolean) => void;
 }
 
 export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
   soundEnabled: externalSoundEnabled,
   onToggleSound: externalToggleSound,
+  onGameActiveChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -71,6 +73,7 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
+  const [isFighterActive, setIsFighterActive] = useState(false);
   const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState<number>(() => {
     try {
@@ -114,6 +117,33 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
 
   // Arcade Tab State (Default to 1v1 Street Fighter Battle)
   const [activeTab, setActiveTab] = useState<'fighter' | 'game' | 'terminal'>('fighter');
+  const arcadeSectionRef = useRef<HTMLElement | null>(null);
+  const [isArcadeInView, setIsArcadeInView] = useState(false);
+
+  useEffect(() => {
+    const el = arcadeSectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setIsArcadeInView(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const isAnyGameActive =
+      (activeTab === 'fighter' && isFighterActive) ||
+      (activeTab === 'game' && (isPlaying || (isGameOver && isArcadeInView)));
+    onGameActiveChange?.(isAnyGameActive);
+    return () => {
+      onGameActiveChange?.(false);
+    };
+  }, [activeTab, isFighterActive, isPlaying, isGameOver, isArcadeInView, onGameActiveChange]);
   const [terminalInput, setTerminalInput] = useState('');
   const [terminalHistory, setTerminalHistory] = useState<
     Array<{ type: 'input' | 'output' | 'system'; text: string; link?: string }>
@@ -710,8 +740,12 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
   };
 
   return (
-    <section id="arcade" className="py-12 sm:py-16 lg:py-20 bg-black relative border-t border-zinc-900 overflow-hidden">
-      <div className="max-w-7xl mx-auto px-2.5 sm:px-5 lg:px-6 relative z-10">
+    <section
+      ref={arcadeSectionRef}
+      id="arcade"
+      className="py-12 sm:py-16 lg:py-20 bg-black relative border-t border-zinc-900 overflow-x-clip"
+    >
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-5 lg:px-6">
         {/* Reference Gaming Dashboard Shell (Scoped ONLY to Street Clash Arena Section) */}
         <div
           id="street-clash-hub"
@@ -898,6 +932,7 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
           <StreetFighterGame
             soundEnabled={soundEnabled}
             onToggleSound={handleToggleSound}
+            onGameActiveChange={setIsFighterActive}
           />
         )}
 

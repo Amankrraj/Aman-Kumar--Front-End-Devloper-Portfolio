@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Mail,
@@ -11,7 +11,8 @@ import {
   Linkedin,
   MapPin,
   ArrowUpRight,
-  Sparkles
+  Sparkles,
+  PartyPopper
 } from 'lucide-react';
 import { studentProfile } from '../data/portfolioData';
 import { ContactFormData } from '../types';
@@ -29,6 +30,17 @@ export const ContactForm: React.FC = () => {
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const formCardRef = useRef<HTMLDivElement | null>(null);
+  const timersRef = useRef<number[]>([]);
+
+  const clearScheduledTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => clearScheduledTimers();
+  }, [clearScheduledTimers]);
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
@@ -39,6 +51,16 @@ export const ContactForm: React.FC = () => {
     }
     setFormData((prev) => ({ ...prev, [name]: value }));
     if (validationError) setValidationError(null);
+  };
+
+  const getCelebrationColors = (): string[] => {
+    const isLightTheme =
+      typeof document !== 'undefined' &&
+      Boolean(document.querySelector('.theme-light'));
+    if (isLightTheme) {
+      return ['#10b981', '#0284c7', '#f59e0b', '#6366f1', '#e11d48', '#0f172a'];
+    }
+    return ['#34d399', '#38bdf8', '#fbbf24', '#a78bfa', '#fb7185', '#f4f4f5'];
   };
 
   const handleCopyEmail = (e?: React.MouseEvent) => {
@@ -61,96 +83,162 @@ export const ContactForm: React.FC = () => {
         originY = Math.max(0.05, Math.min(0.95, e.clientY / window.innerHeight));
       }
 
-      // First burst: Crisp micro-stars and silver circles
+      const palette = getCelebrationColors();
+
       confetti({
-        particleCount: 38,
+        particleCount: 36,
         spread: 55,
         startVelocity: 26,
         origin: { x: originX, y: originY },
-        colors: ['#ffffff', '#f4f4f5', '#e4e4e7', '#a1a1aa', '#71717a', '#38bdf8'],
+        colors: palette,
         ticks: 140,
         gravity: 1.2,
         scalar: 0.8,
+        zIndex: 150,
         shapes: ['circle', 'square'],
         disableForReducedMotion: true,
       });
 
-      // Second gentle flutter: Soft delayed particles
-      setTimeout(() => {
+      const followUpId = window.setTimeout(() => {
         confetti({
           particleCount: 16,
           angle: 90,
           spread: 45,
           startVelocity: 18,
           origin: { x: originX, y: Math.max(0, originY - 0.02) },
-          colors: ['#ffffff', '#e4e4e7', '#a1a1aa'],
+          colors: palette,
           ticks: 120,
           gravity: 1.0,
           scalar: 0.7,
+          zIndex: 150,
           disableForReducedMotion: true,
         });
       }, 70);
+      timersRef.current.push(followUpId);
     } catch {
       // Graceful fallback
     }
 
-    setTimeout(() => setCopiedEmail(false), 2600);
+    const resetCopyId = window.setTimeout(() => setCopiedEmail(false), 2600);
+    timersRef.current.push(resetCopyId);
   };
 
   /**
-   * Lightweight celebratory confetti animation triggered on successful form submission
+   * Multi-wave celebratory confetti choreography anchored to the contact card on successful submission
    */
-  const triggerSuccessConfetti = () => {
+  const triggerSuccessConfetti = useCallback(() => {
     try {
-      // Left cannon burst
+      const palette = getCelebrationColors();
+      let centerX = 0.62;
+      let centerY = 0.52;
+
+      if (formCardRef.current && window.innerWidth > 0 && window.innerHeight > 0) {
+        const rect = formCardRef.current.getBoundingClientRect();
+        centerX = Math.max(0.15, Math.min(0.85, (rect.left + rect.width / 2) / window.innerWidth));
+        centerY = Math.max(0.18, Math.min(0.78, (rect.top + rect.height * 0.45) / window.innerHeight));
+      }
+
+      // Wave 1: Primary center firework + angled twin side cannons
       confetti({
-        particleCount: 36,
-        angle: 60,
-        spread: 55,
-        startVelocity: 35,
-        origin: { x: 0.2, y: 0.65 },
-        colors: ['#ffffff', '#f4f4f5', '#e4e4e7', '#a1a1aa', '#38bdf8', '#60a5fa'],
-        ticks: 200,
-        gravity: 1.1,
-        scalar: 0.85,
+        particleCount: 54,
+        spread: 82,
+        startVelocity: 38,
+        decay: 0.91,
+        origin: { x: centerX, y: centerY },
+        colors: palette,
+        ticks: 220,
+        gravity: 1.05,
+        scalar: 0.95,
+        zIndex: 150,
+        shapes: ['circle', 'square', 'star'],
+        disableForReducedMotion: true,
+      });
+
+      confetti({
+        particleCount: 38,
+        angle: 58,
+        spread: 56,
+        startVelocity: 44,
+        origin: { x: Math.max(0.08, centerX - 0.34), y: Math.min(0.85, centerY + 0.14) },
+        colors: palette,
+        ticks: 230,
+        gravity: 1.05,
+        scalar: 0.9,
+        zIndex: 150,
         shapes: ['circle', 'square'],
         disableForReducedMotion: true,
       });
 
-      // Right cannon burst
       confetti({
-        particleCount: 36,
-        angle: 120,
-        spread: 55,
-        startVelocity: 35,
-        origin: { x: 0.8, y: 0.65 },
-        colors: ['#ffffff', '#f4f4f5', '#e4e4e7', '#a1a1aa', '#38bdf8', '#60a5fa'],
-        ticks: 200,
-        gravity: 1.1,
-        scalar: 0.85,
+        particleCount: 38,
+        angle: 122,
+        spread: 56,
+        startVelocity: 44,
+        origin: { x: Math.min(0.92, centerX + 0.34), y: Math.min(0.85, centerY + 0.14) },
+        colors: palette,
+        ticks: 230,
+        gravity: 1.05,
+        scalar: 0.9,
+        zIndex: 150,
         shapes: ['circle', 'square'],
         disableForReducedMotion: true,
       });
 
-      // Gentle secondary center flutter
-      setTimeout(() => {
+      // Wave 2: Elevated star crest burst
+      const t1 = window.setTimeout(() => {
         confetti({
-          particleCount: 24,
-          spread: 75,
-          startVelocity: 24,
-          origin: { x: 0.5, y: 0.55 },
-          colors: ['#ffffff', '#e4e4e7', '#a1a1aa', '#38bdf8'],
-          ticks: 180,
-          gravity: 0.95,
-          scalar: 0.75,
-          shapes: ['circle', 'square'],
+          particleCount: 30,
+          spread: 100,
+          startVelocity: 26,
+          decay: 0.93,
+          origin: { x: centerX, y: Math.max(0.12, centerY - 0.08) },
+          colors: palette,
+          ticks: 210,
+          gravity: 0.85,
+          scalar: 0.85,
+          zIndex: 150,
+          shapes: ['star', 'circle'],
           disableForReducedMotion: true,
         });
       }, 150);
+
+      // Wave 3: Soft fluttering confetti cascade
+      const t2 = window.setTimeout(() => {
+        confetti({
+          particleCount: 22,
+          angle: 75,
+          spread: 60,
+          startVelocity: 22,
+          drift: 0.4,
+          origin: { x: Math.max(0.12, centerX - 0.2), y: Math.max(0.1, centerY - 0.15) },
+          colors: palette,
+          ticks: 240,
+          gravity: 0.72,
+          scalar: 0.78,
+          zIndex: 150,
+          disableForReducedMotion: true,
+        });
+        confetti({
+          particleCount: 22,
+          angle: 105,
+          spread: 60,
+          startVelocity: 22,
+          drift: -0.4,
+          origin: { x: Math.min(0.88, centerX + 0.2), y: Math.max(0.1, centerY - 0.15) },
+          colors: palette,
+          ticks: 240,
+          gravity: 0.72,
+          scalar: 0.78,
+          zIndex: 150,
+          disableForReducedMotion: true,
+        });
+      }, 310);
+
+      timersRef.current.push(t1, t2);
     } catch {
       // Graceful fallback if confetti fails
     }
-  };
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,15 +256,18 @@ export const ContactForm: React.FC = () => {
       return;
     }
 
+    clearScheduledTimers();
     setStatus('submitting');
-    setTimeout(() => {
+    const submitTimer = window.setTimeout(() => {
       setStatus('success');
       triggerSuccessConfetti();
       playVictoryFanfare(0.12);
-    }, 600);
+    }, 520);
+    timersRef.current.push(submitTimer);
   };
 
   const resetForm = () => {
+    clearScheduledTimers();
     setFormData({
       name: '',
       email: '',
@@ -364,25 +455,30 @@ export const ContactForm: React.FC = () => {
 
           {/* Right Column: Form */}
           <div className="lg:col-span-7">
-            <div className="p-6 rounded-xl bg-zinc-950 border border-zinc-800 text-left">
-              
+            <div
+              ref={formCardRef}
+              className="p-6 rounded-xl bg-zinc-950 border border-zinc-800 text-left"
+            >
               {status === 'success' ? (
                 /* Success State */
-                <div className="py-10 px-4 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-zinc-900 border border-zinc-700 text-zinc-200 flex items-center justify-center mx-auto">
-                    <CheckCircle2 className="w-6 h-6" />
+                <div className="py-10 px-4 text-center space-y-3.5 animate-victory-popup">
+                  <div className="w-14 h-14 rounded-full bg-emerald-500/10 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto">
+                    <CheckCircle2 className="w-7 h-7" />
                   </div>
-                  <h3 className="text-lg font-bold text-white">
-                    Message Ready
-                  </h3>
-                  <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
-                    You can click below to open your email client and send this directly to <span className="font-medium text-zinc-200">{studentProfile.email}</span>.
-                  </p>
+                  <div className="space-y-1">
+                    <h3 className="text-lg font-bold text-white">
+                      Message Ready{formData.name.trim() ? `, ${formData.name.trim().split(' ')[0]}` : ''}
+                    </h3>
+                    <p className="text-xs text-zinc-400 max-w-sm mx-auto leading-relaxed">
+                      Click below to launch your email client and send your note directly to{' '}
+                      <span className="font-medium text-zinc-200">{studentProfile.email}</span>.
+                    </p>
+                  </div>
 
-                  <div className="pt-3 flex flex-col sm:flex-row items-center justify-center gap-2">
+                  <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                     <a
                       href={mailtoUrl}
-                      className="w-full sm:w-auto px-5 py-2 rounded-lg bg-white text-black font-semibold text-xs flex items-center justify-center gap-2 hover:bg-zinc-200 transition-colors"
+                      className="w-full sm:w-auto px-5 py-2 rounded-lg bg-white text-black font-semibold text-xs flex items-center justify-center gap-2 hover:bg-zinc-200 transition-colors whitespace-nowrap"
                     >
                       <Mail className="w-3.5 h-3.5" />
                       <span>Open Mail Client</span>
@@ -392,7 +488,7 @@ export const ContactForm: React.FC = () => {
                       type="button"
                       id="success-copy-email-btn"
                       onClick={(e) => handleCopyEmail(e)}
-                      className={`w-full sm:w-auto px-4 py-2 rounded-lg text-xs font-medium border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      className={`w-full sm:w-auto px-4 py-2 rounded-lg text-xs font-medium border transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                         copiedEmail
                           ? 'bg-zinc-100 text-black border-white'
                           : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-700 hover:border-zinc-600'
@@ -414,8 +510,22 @@ export const ContactForm: React.FC = () => {
 
                     <button
                       type="button"
+                      id="success-replay-confetti-btn"
+                      onClick={() => {
+                        triggerSuccessConfetti();
+                        playVictoryFanfare(0.1);
+                      }}
+                      className="w-full sm:w-auto px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white text-xs font-medium border border-zinc-700 hover:border-zinc-600 transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      title="Replay celebration confetti"
+                    >
+                      <PartyPopper className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Celebrate</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={resetForm}
-                      className="w-full sm:w-auto px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-medium border border-zinc-800 transition-colors cursor-pointer"
+                      className="w-full sm:w-auto px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 text-xs font-medium border border-zinc-800 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Write Another
                     </button>

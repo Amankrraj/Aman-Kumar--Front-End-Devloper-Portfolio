@@ -92,6 +92,7 @@ import {
 interface StreetFighterGameProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
+  onGameActiveChange?: (active: boolean) => void;
 }
 
 type MatchState = 'TITLE_MENU' | 'ROUND_INTRO' | 'FIGHTING' | 'ROUND_OVER' | 'MATCH_OVER' | 'PAUSED';
@@ -990,6 +991,7 @@ const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
 export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   soundEnabled,
   onToggleSound,
+  onGameActiveChange,
 }) => {
   const cabinetRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1350,6 +1352,19 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       win.__sfCapturingKeys = false;
     };
   }, [matchState, isFullscreen, showControlsModal, showLeaderboardModal]);
+
+  // Notify portfolio shell when a match, fullscreen arcade view, or game modal is active so floating overlays stay hidden
+  useEffect(() => {
+    const isPlayingMatch =
+      matchState !== 'TITLE_MENU' ||
+      isFullscreen ||
+      showControlsModal ||
+      showLeaderboardModal;
+    onGameActiveChange?.(isPlayingMatch);
+    return () => {
+      onGameActiveChange?.(false);
+    };
+  }, [matchState, isFullscreen, showControlsModal, showLeaderboardModal, onGameActiveChange]);
 
   // Synthesized Arcade Fighting Sound Effects (Multi-layered Oscillators + Filtered Noise)
   const playSfx = useCallback(
@@ -5950,18 +5965,17 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           }:${guestPkt.attackSeq}`;
           const nowMs = performance.now();
           if (
-            sig !== lastFallbackInputSigRef.current ||
-            nowMs - lastFallbackInputMsRef.current >= 90
+            (sig !== lastFallbackInputSigRef.current &&
+              nowMs - lastFallbackInputMsRef.current >= 95) ||
+            nowMs - lastFallbackInputMsRef.current >= 140
           ) {
-            if (nowMs - lastFallbackInputMsRef.current >= 70) {
-              lastFallbackInputSigRef.current = sig;
-              lastFallbackInputMsRef.current = nowMs;
-              void writeGuestInputFallback(
-                duelRoomRef.current.roomCode,
-                authUserRef.current.uid,
-                guestPkt
-              ).catch(() => {});
-            }
+            lastFallbackInputSigRef.current = sig;
+            lastFallbackInputMsRef.current = nowMs;
+            void writeGuestInputFallback(
+              duelRoomRef.current.roomCode,
+              authUserRef.current.uid,
+              guestPkt
+            ).catch(() => {});
           }
         }
 
@@ -6347,7 +6361,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           Boolean(authUserRef.current) &&
           (matchStateRef.current === 'MATCH_OVER'
             ? !lastFallbackMatchOverSentRef.current
-            : stateChanged || nowMs - lastFallbackWriteMsRef.current >= 120);
+            : (stateChanged && nowMs - lastFallbackWriteMsRef.current >= 80) ||
+              nowMs - lastFallbackWriteMsRef.current >= 160);
         const shouldSendP2P = dcOpen && (frameCount % 2 === 0 || stateChanged);
 
         if (shouldSendP2P || shouldSendCloud) {

@@ -2,6 +2,14 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Github, Star, GitFork, GitCommitHorizontal, FolderGit2, RefreshCw } from 'lucide-react';
 import { Project } from '../types';
 import { studentProfile } from '../data/portfolioData';
+import {
+  ContributionDay,
+  fetchGitHubContributionsCached,
+  fetchGitHubLanguagesCached,
+  fetchGitHubReposCached,
+  getCachedContributions,
+  getCachedLanguages,
+} from '../utils/githubCache';
 
 interface GitHubStatsCardProps {
   projects: Project[];
@@ -13,12 +21,6 @@ interface LanguageStat {
   bytes: number;
   percent: number;
   color: string;
-}
-
-interface ContributionDay {
-  date: string;
-  count: number;
-  level: number;
 }
 
 const LANGUAGE_COLORS: Record<string, string> = {
@@ -44,9 +46,15 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
   projects,
   loadingRepos,
 }) => {
-  const [totalContributions, setTotalContributions] = useState<number>(35);
-  const [recentDays, setRecentDays] = useState<ContributionDay[]>([]);
-  const [langBytes, setLangBytes] = useState<Record<string, number>>(DEFAULT_LANG_BYTES);
+  const [totalContributions, setTotalContributions] = useState<number>(() => {
+    return getCachedContributions()?.totalLastYear ?? 35;
+  });
+  const [recentDays, setRecentDays] = useState<ContributionDay[]>(() => {
+    return getCachedContributions()?.recentDays ?? [];
+  });
+  const [langBytes, setLangBytes] = useState<Record<string, number>>(() => {
+    return getCachedLanguages()?.langBytes ?? DEFAULT_LANG_BYTES;
+  });
   const [loadingStats, setLoadingStats] = useState<boolean>(true);
   const [liveSynced, setLiveSynced] = useState<boolean>(false);
 
@@ -66,48 +74,22 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
     const fetchStats = async () => {
       setLoadingStats(true);
       try {
-        const [contribRes, reposRes] = await Promise.all([
-          fetch(`https://github-contributions-api.jogruber.de/v4/${studentProfile.githubUsername}?y=last`).catch(() => null),
-          fetch(`https://api.github.com/users/${studentProfile.githubUsername}/repos?per_page=30`).catch(() => null),
+        const [contribData, reposResult] = await Promise.all([
+          fetchGitHubContributionsCached(studentProfile.githubUsername),
+          fetchGitHubReposCached(studentProfile.githubUsername),
         ]);
 
-        if (!cancelled && contribRes && contribRes.ok) {
-          const contribData = await contribRes.json();
-          if (contribData?.total && typeof contribData.total.lastYear === 'number') {
-            setTotalContributions(contribData.total.lastYear);
-            setLiveSynced(true);
-          }
-          if (Array.isArray(contribData?.contributions)) {
-            setRecentDays(contribData.contributions.slice(-56));
-          }
+        if (!cancelled && contribData) {
+          setTotalContributions(contribData.totalLastYear);
+          setRecentDays(contribData.recentDays);
+          setLiveSynced(true);
         }
 
-        if (!cancelled && reposRes && reposRes.ok) {
-          const repos = await reposRes.json();
-          if (Array.isArray(repos) && repos.length > 0) {
-            const langResponses = await Promise.all(
-              repos.slice(0, 12).map((repo: { languages_url?: string }) =>
-                repo.languages_url
-                  ? fetch(repo.languages_url)
-                      .then((r) => (r.ok ? r.json() : {}))
-                      .catch(() => ({}))
-                  : Promise.resolve({})
-              )
-            );
-
-            const totals: Record<string, number> = {};
-            for (const langMap of langResponses) {
-              if (langMap && typeof langMap === 'object') {
-                for (const [lang, bytes] of Object.entries(langMap)) {
-                  if (typeof bytes === 'number') {
-                    totals[lang] = (totals[lang] || 0) + bytes;
-                  }
-                }
-              }
-            }
-
-            if (!cancelled && Object.keys(totals).length > 0) {
-              setLangBytes(totals);
+        if (!cancelled && reposResult.repos && reposResult.repos.length > 0) {
+          const langResult = await fetchGitHubLanguagesCached(reposResult.repos);
+          if (!cancelled && langResult.langBytes && Object.keys(langResult.langBytes).length > 0) {
+            setLangBytes(langResult.langBytes);
+            if (!langResult.rateLimited) {
               setLiveSynced(true);
             }
           }
@@ -121,7 +103,7 @@ export const GitHubStatsCard: React.FC<GitHubStatsCardProps> = ({
       }
     };
 
-    fetchStats();
+    void fetchStats();
     return () => {
       cancelled = true;
     };
