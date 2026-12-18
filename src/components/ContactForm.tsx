@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { studentProfile } from '../data/portfolioData';
 import { ContactFormData } from '../types';
-import { playUiClick, playUiPing } from '../utils/audioFeedback';
+import { playUiClick, playUiPing, playVictoryFanfare } from '../utils/audioFeedback';
 
 export const ContactForm: React.FC = () => {
   const [formData, setFormData] = useState<ContactFormData>({
@@ -34,6 +34,9 @@ export const ContactForm: React.FC = () => {
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => {
     const { name, value } = e.target;
+    if (e.target.tagName === 'SELECT') {
+      playUiClick();
+    }
     setFormData((prev) => ({ ...prev, [name]: value }));
     if (validationError) setValidationError(null);
   };
@@ -169,8 +172,7 @@ export const ContactForm: React.FC = () => {
     setTimeout(() => {
       setStatus('success');
       triggerSuccessConfetti();
-      playUiPing(1760, 0.08);
-      setTimeout(() => playUiPing(2200, 0.08), 120);
+      playVictoryFanfare(0.12);
     }, 600);
   };
 

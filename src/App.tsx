@@ -11,7 +11,7 @@ import { AcademicStatus } from './components/AcademicStatus';
 import { ContactForm } from './components/ContactForm';
 import { Footer } from './components/Footer';
 import { ThemeMode } from './types';
-import { playUiClick } from './utils/audioFeedback';
+import { playUiClick, playUiPing } from './utils/audioFeedback';
 
 const SmoothSection: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -112,6 +112,9 @@ export default function App() {
         localStorage.setItem('arcade-audio-enabled', String(next));
       } catch {
         // ignore
+      }
+      if (next) {
+        playUiPing(1560, 0.065, true);
       }
       setSoundToastMessage(next ? 'Arcade Audio: Enabled [ON]' : 'Arcade Audio: Muted [OFF]');
       return next;

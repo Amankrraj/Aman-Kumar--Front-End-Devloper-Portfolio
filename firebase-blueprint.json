@@ -80,6 +80,268 @@
         "perfectRounds",
         "createdAt"
       ]
+    },
+    "DuelRoom": {
+      "title": "DuelRoom",
+      "description": "An invite-only 2P Versus online room keyed by a 6-character join code for lobby sync and WebRTC signaling.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-character uppercase alphanumeric join code shared between two players.",
+          "minLength": 6,
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Player 1 room creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of Player 1 (host).",
+          "minLength": 1,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-\\.]+$"
+        },
+        "hostFighter": {
+          "type": "string",
+          "description": "Selected fighter for Player 1.",
+          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA", "DRACO"],
+          "maxLength": 16
+        },
+        "guestUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Player 2 friend who joined with the code (empty until joined).",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "guestName": {
+          "type": "string",
+          "description": "Display name of Player 2 (empty until joined).",
+          "minLength": 0,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-\\.]*$"
+        },
+        "guestFighter": {
+          "type": "string",
+          "description": "Selected fighter for Player 2.",
+          "enum": ["RYO", "THOR", "KENJI", "KAI", "SORA", "DRACO"],
+          "maxLength": 16
+        },
+        "arena": {
+          "type": "string",
+          "description": "Selected battle stage for the match.",
+          "enum": ["Chinese New Year", "Mahabharata Kurukshetra", "Neon Rooftop Dojo", "Glacier Dragon Peak"],
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle status of the online duel room.",
+          "enum": ["waiting", "ready", "playing", "finished"],
+          "maxLength": 16
+        },
+        "hostReady": {
+          "type": "boolean",
+          "description": "Whether the host is ready."
+        },
+        "guestReady": {
+          "type": "boolean",
+          "description": "Whether the joined friend is ready."
+        },
+        "offerSdp": {
+          "type": "string",
+          "description": "WebRTC SDP offer string written by host.",
+          "minLength": 0,
+          "maxLength": 16384
+        },
+        "answerSdp": {
+          "type": "string",
+          "description": "WebRTC SDP answer string written by guest.",
+          "minLength": 0,
+          "maxLength": 16384
+        },
+        "matchNonce": {
+          "type": "integer",
+          "description": "Monotonic counter incremented when the host starts or restarts a match."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest room update."
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostName",
+        "hostFighter",
+        "guestUid",
+        "guestName",
+        "guestFighter",
+        "arena",
+        "status",
+        "hostReady",
+        "guestReady",
+        "offerSdp",
+        "answerSdp",
+        "matchNonce",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DuelGuestInput": {
+      "title": "DuelGuestInput",
+      "description": "Fallback real-time input packet written by Player 2 when WebRTC P2P is unavailable.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "left": { "type": "boolean" },
+        "right": { "type": "boolean" },
+        "jump": { "type": "boolean" },
+        "crouch": { "type": "boolean" },
+        "guard": { "type": "boolean" },
+        "attackKind": {
+          "type": "string",
+          "enum": ["", "punch", "kick", "special", "super"],
+          "maxLength": 16
+        },
+        "attackSeq": { "type": "integer" },
+        "seq": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderUid",
+        "left",
+        "right",
+        "jump",
+        "crouch",
+        "guard",
+        "attackKind",
+        "attackSeq",
+        "seq",
+        "updatedAt"
+      ]
+    },
+    "DuelHostState": {
+      "title": "DuelHostState",
+      "description": "Fallback authoritative match snapshot packet written by Host when WebRTC P2P is unavailable.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matchState": {
+          "type": "string",
+          "enum": ["TITLE_MENU", "ROUND_INTRO", "FIGHTING", "ROUND_OVER", "MATCH_OVER", "PAUSED"],
+          "maxLength": 16
+        },
+        "round": { "type": "integer" },
+        "timer": { "type": "integer" },
+        "p1Wins": { "type": "integer" },
+        "p2Wins": { "type": "integer" },
+        "p1Score": { "type": "integer" },
+        "p2Score": { "type": "integer" },
+        "bannerText": { "type": "string", "maxLength": 64 },
+        "bannerSub": { "type": "string", "maxLength": 64 },
+        "matchWinner": {
+          "type": "string",
+          "enum": ["", "P1", "P2", "DRAW"],
+          "maxLength": 8
+        },
+        "sfxSeq": { "type": "integer" },
+        "sfxType": { "type": "string", "maxLength": 16 },
+        "seq": { "type": "integer" },
+        "p1": {
+          "type": "object",
+          "description": "Player 1 fighter snapshot."
+        },
+        "p2": {
+          "type": "object",
+          "description": "Player 2 fighter snapshot."
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderUid",
+        "matchState",
+        "round",
+        "timer",
+        "p1Wins",
+        "p2Wins",
+        "p1Score",
+        "p2Score",
+        "bannerText",
+        "bannerSub",
+        "matchWinner",
+        "sfxSeq",
+        "sfxType",
+        "seq",
+        "p1",
+        "p2",
+        "updatedAt"
+      ]
+    },
+    "DuelQuickChat": {
+      "title": "DuelQuickChat",
+      "description": "Quick chat message, reaction, or rematch request exchanged between participants in an online duel room.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 18,
+          "pattern": "^[a-zA-Z0-9 _\\-\\.]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["chat", "reaction", "rematch"],
+          "maxLength": 16
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "nonce": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "senderUid",
+        "senderName",
+        "kind",
+        "text",
+        "nonce",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -88,6 +350,30 @@
         "$ref": "#/entities/LeaderboardScore"
       },
       "description": "Publicly readable global leaderboard of verified 1v1 Street Clash victories sorted by score."
+    },
+    "/duelRooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/DuelRoom"
+      },
+      "description": "Invite-only 2P Versus room keyed by 6-character uppercase room code."
+    },
+    "/duelRooms/{roomCode}/guestInput/{docId}": {
+      "schema": {
+        "$ref": "#/entities/DuelGuestInput"
+      },
+      "description": "Player 2 fallback live input document (current) gated by parent DuelRoom membership."
+    },
+    "/duelRooms/{roomCode}/hostState/{docId}": {
+      "schema": {
+        "$ref": "#/entities/DuelHostState"
+      },
+      "description": "Host fallback authoritative state document (current) gated by parent DuelRoom membership."
+    },
+    "/duelRooms/{roomCode}/quickChat/{docId}": {
+      "schema": {
+        "$ref": "#/entities/DuelQuickChat"
+      },
+      "description": "Quick chat, reaction, and instant rematch signaling document (latest) gated by parent DuelRoom membership."
     }
   }
 }

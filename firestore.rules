@@ -13,6 +13,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -46,6 +50,54 @@ service cloud.firestore {
       return val is string && val.size() <= 8 && val in ['2-0', '2-1', '1-0', '1-2', '0-2', '1-1', '0-0'];
     }
 
+    function isValidPlayerName(name) {
+      return name is string && name.size() >= 1 && name.size() <= 18 && name.matches('^[a-zA-Z0-9 _\\-\\.]+$');
+    }
+
+    function isValidOptionalPlayerName(name) {
+      return name is string && name.size() <= 18 && name.matches('^[a-zA-Z0-9 _\\-\\.]*$');
+    }
+
+    function isValidRoomStatus(status) {
+      return status is string && status.size() <= 16 && status in ['waiting', 'ready', 'playing', 'finished'];
+    }
+
+    function isValidMatchState(state) {
+      return state is string && state.size() <= 16 && state in [
+        'TITLE_MENU',
+        'ROUND_INTRO',
+        'FIGHTING',
+        'ROUND_OVER',
+        'MATCH_OVER',
+        'PAUSED'
+      ];
+    }
+
+    function isValidFighterAction(act) {
+      return act is string && act.size() <= 16 && act in [
+        'idle',
+        'walk',
+        'jump',
+        'crouch',
+        'block',
+        'punch',
+        'kick',
+        'special',
+        'super',
+        'hurt',
+        'ko',
+        'victory'
+      ];
+    }
+
+    function isValidAttackKind(kind) {
+      return kind is string && kind.size() <= 16 && kind in ['', 'punch', 'kick', 'special', 'super'];
+    }
+
+    function isValidQuickChatKind(kind) {
+      return kind is string && kind.size() <= 16 && kind in ['chat', 'reaction', 'rematch'];
+    }
+
     // Validation Blueprint for LeaderboardScore (synchronized with firebase-blueprint.json)
     function isValidLeaderboardScore(data) {
       return data.keys().hasAll([
@@ -74,13 +126,9 @@ service cloud.firestore {
           'perfectRounds',
           'createdAt'
         ])
-        && data.authorId is string
         && isValidId(data.authorId)
         && data.authorId == request.auth.uid
-        && data.playerName is string
-        && data.playerName.size() >= 1
-        && data.playerName.size() <= 18
-        && data.playerName.matches('^[a-zA-Z0-9 _\\-\\.]+$')
+        && isValidPlayerName(data.playerName)
         && data.score is int
         && data.score >= 0
         && data.score <= 100000
@@ -98,6 +146,182 @@ service cloud.firestore {
         && data.perfectRounds >= 0
         && data.perfectRounds <= 3
         && data.createdAt == request.time;
+    }
+
+    // Validation Blueprint for DuelRoom (synchronized with firebase-blueprint.json)
+    function isValidDuelRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'hostFighter',
+          'guestUid',
+          'guestName',
+          'guestFighter',
+          'arena',
+          'status',
+          'hostReady',
+          'guestReady',
+          'offerSdp',
+          'answerSdp',
+          'matchNonce',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomCode',
+          'hostUid',
+          'hostName',
+          'hostFighter',
+          'guestUid',
+          'guestName',
+          'guestFighter',
+          'arena',
+          'status',
+          'hostReady',
+          'guestReady',
+          'offerSdp',
+          'answerSdp',
+          'matchNonce',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidRoomCode(data.roomCode)
+        && data.roomCode == roomCode
+        && isValidId(data.hostUid)
+        && isValidPlayerName(data.hostName)
+        && isValidFighter(data.hostFighter)
+        && data.guestUid is string
+        && data.guestUid.size() <= 128
+        && data.guestUid.matches('^[a-zA-Z0-9_\\-]*$')
+        && isValidOptionalPlayerName(data.guestName)
+        && isValidFighter(data.guestFighter)
+        && isValidArena(data.arena)
+        && isValidRoomStatus(data.status)
+        && data.hostReady is bool
+        && data.guestReady is bool
+        && data.offerSdp is string
+        && data.offerSdp.size() <= 16384
+        && data.answerSdp is string
+        && data.answerSdp.size() <= 16384
+        && data.matchNonce is int
+        && data.matchNonce >= 0
+        && data.matchNonce <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint for DuelGuestInput
+    function isValidDuelGuestInput(data) {
+      return data.keys().hasAll([
+          'senderUid',
+          'left',
+          'right',
+          'jump',
+          'crouch',
+          'guard',
+          'attackKind',
+          'attackSeq',
+          'seq',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid',
+          'left',
+          'right',
+          'jump',
+          'crouch',
+          'guard',
+          'attackKind',
+          'attackSeq',
+          'seq',
+          'updatedAt'
+        ])
+        && isValidId(data.senderUid)
+        && data.senderUid == request.auth.uid
+        && data.left is bool
+        && data.right is bool
+        && data.jump is bool
+        && data.crouch is bool
+        && data.guard is bool
+        && isValidAttackKind(data.attackKind)
+        && data.attackSeq is int
+        && data.attackSeq >= 0
+        && data.attackSeq <= 1000000
+        && data.seq is int
+        && data.seq >= 0
+        && data.seq <= 1000000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFighterSnapshot(f) {
+      return f is map
+        && f.keys().hasAll([
+          'x', 'y', 'vx', 'vy', 'facing', 'hp', 'displayHp',
+          'energy', 'action', 'actionTimer', 'actionDuration', 'comboCount', 'isBlocking'
+        ])
+        && f.keys().hasOnly([
+          'x', 'y', 'vx', 'vy', 'facing', 'hp', 'displayHp',
+          'energy', 'action', 'actionTimer', 'actionDuration', 'comboCount', 'isBlocking'
+        ])
+        && f.x is number && f.y is number
+        && f.vx is number && f.vy is number
+        && (f.facing == 1 || f.facing == -1)
+        && f.hp is number && f.hp >= 0 && f.hp <= 100
+        && f.displayHp is number && f.displayHp >= 0 && f.displayHp <= 100
+        && f.energy is number && f.energy >= 0 && f.energy <= 100
+        && isValidFighterAction(f.action)
+        && f.actionTimer is int && f.actionDuration is int
+        && f.comboCount is int && f.isBlocking is bool;
+    }
+
+    // Validation Blueprint for DuelHostState
+    function isValidDuelHostState(data) {
+      return data.keys().hasAll([
+          'senderUid', 'matchState', 'round', 'timer', 'p1Wins', 'p2Wins',
+          'p1Score', 'p2Score', 'bannerText', 'bannerSub', 'matchWinner',
+          'sfxSeq', 'sfxType', 'seq', 'p1', 'p2', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid', 'matchState', 'round', 'timer', 'p1Wins', 'p2Wins',
+          'p1Score', 'p2Score', 'bannerText', 'bannerSub', 'matchWinner',
+          'sfxSeq', 'sfxType', 'seq', 'p1', 'p2', 'updatedAt'
+        ])
+        && isValidId(data.senderUid)
+        && data.senderUid == request.auth.uid
+        && isValidMatchState(data.matchState)
+        && data.round is int && data.round >= 1 && data.round <= 3
+        && data.timer is int && data.timer >= 0 && data.timer <= 99
+        && data.p1Wins is int && data.p1Wins >= 0 && data.p1Wins <= 3
+        && data.p2Wins is int && data.p2Wins >= 0 && data.p2Wins <= 3
+        && data.p1Score is int && data.p1Score >= 0 && data.p1Score <= 100000
+        && data.p2Score is int && data.p2Score >= 0 && data.p2Score <= 100000
+        && data.bannerText is string && data.bannerText.size() <= 64
+        && data.bannerSub is string && data.bannerSub.size() <= 64
+        && data.matchWinner is string && data.matchWinner in ['', 'P1', 'P2', 'DRAW']
+        && data.sfxSeq is int && data.sfxSeq >= 0
+        && data.sfxType is string && data.sfxType.size() <= 16
+        && data.seq is int && data.seq >= 0
+        && isValidFighterSnapshot(data.p1)
+        && isValidFighterSnapshot(data.p2)
+        && data.updatedAt == request.time;
+    }
+
+    // Validation Blueprint for DuelQuickChat (synchronized with firebase-blueprint.json)
+    function isValidDuelQuickChat(data) {
+      return data.keys().hasAll([
+          'senderUid', 'senderName', 'kind', 'text', 'nonce', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'senderUid', 'senderName', 'kind', 'text', 'nonce', 'updatedAt'
+        ])
+        && isValidId(data.senderUid)
+        && data.senderUid == request.auth.uid
+        && isValidPlayerName(data.senderName)
+        && isValidQuickChatKind(data.kind)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 48
+        && data.nonce is int && data.nonce >= 0
+        && data.updatedAt == request.time;
     }
 
     // Public Global Leaderboard (Zero PII; visible to all users; each player maintains their best score)
@@ -128,6 +352,158 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(entryId)
         && existing().authorId == request.auth.uid;
+    }
+
+    // Invite-Only 2P Versus Online Rooms (keyed by 6-char roomCode, zero list enumeration)
+    match /duelRooms/{roomCode} {
+      allow get: if isVerifiedUser() && isValidRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidDuelRoom(incoming(), roomCode)
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == ''
+        && incoming().guestName == ''
+        && incoming().status == 'waiting'
+        && incoming().offerSdp == ''
+        && incoming().answerSdp == ''
+        && incoming().matchNonce == 0
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && isValidDuelRoom(incoming(), roomCode)
+        && existing().status != 'finished'
+        && incoming().roomCode == existing().roomCode
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Host updates fighter, arena, readiness, match lifecycle, or WebRTC offer
+          (
+            existing().hostUid == request.auth.uid
+            && incoming().guestUid == existing().guestUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostFighter',
+              'arena',
+              'hostReady',
+              'status',
+              'offerSdp',
+              'matchNonce',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Friend joins an open room with the 6-char code
+          (
+            existing().guestUid == ''
+            && existing().status == 'waiting'
+            && incoming().guestUid == request.auth.uid
+            && incoming().status == 'ready'
+            && incoming().guestReady == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestUid',
+              'guestName',
+              'guestFighter',
+              'guestReady',
+              'status',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Joined friend updates their fighter selection, readiness, or WebRTC answer
+          (
+            existing().guestUid == request.auth.uid
+            && incoming().guestUid == existing().guestUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestFighter',
+              'guestReady',
+              'answerSdp',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 4: Joined friend leaves the room cleanly
+          (
+            existing().guestUid == request.auth.uid
+            && incoming().guestUid == ''
+            && incoming().guestName == ''
+            && incoming().guestReady == false
+            && incoming().status == 'waiting'
+            && incoming().offerSdp == ''
+            && incoming().answerSdp == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestUid',
+              'guestName',
+              'guestReady',
+              'status',
+              'offerSdp',
+              'answerSdp',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidRoomCode(roomCode)
+        && existing().hostUid == request.auth.uid;
+
+      // Fallback Live Input Subcollection (Master Gate checks parent DuelRoom guestUid)
+      match /guestInput/{docId} {
+        allow get: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && docId == 'current'
+          && (
+            get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.guestUid == request.auth.uid
+          );
+        allow list: if false;
+        allow create, update: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && docId == 'current'
+          && isValidDuelGuestInput(incoming())
+          && get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.guestUid == request.auth.uid;
+        allow delete: if false;
+      }
+
+      // Fallback Authoritative State Subcollection (Master Gate checks parent DuelRoom hostUid)
+      match /hostState/{docId} {
+        allow get: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && docId == 'current'
+          && (
+            get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.guestUid == request.auth.uid
+          );
+        allow list: if false;
+        allow create, update: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && docId == 'current'
+          && isValidDuelHostState(incoming())
+          && get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.hostUid == request.auth.uid;
+        allow delete: if false;
+      }
+
+      // Quick Chat, Reaction & Instant Rematch Subcollection (Master Gate checks parent DuelRoom participants)
+      match /quickChat/{docId} {
+        allow get: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && docId == 'latest'
+          && (
+            get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.guestUid == request.auth.uid
+          );
+        allow list: if false;
+        allow create, update: if isVerifiedUser()
+          && isValidRoomCode(roomCode)
+          && docId == 'latest'
+          && isValidDuelQuickChat(incoming())
+          && (
+            get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.hostUid == request.auth.uid
+            || get(/databases/$(database)/documents/duelRooms/$(roomCode)).data.guestUid == request.auth.uid
+          );
+        allow delete: if false;
+      }
     }
   }
 }

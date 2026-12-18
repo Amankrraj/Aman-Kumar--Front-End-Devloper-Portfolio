@@ -4,17 +4,20 @@ import {
   GitFork,
   ExternalLink,
   Github,
-  CheckCircle
+  CheckCircle,
+  Play
 } from 'lucide-react';
 import { Project } from '../types';
 import { studentProfile } from '../data/portfolioData';
 import { playUiClick, playUiPing } from '../utils/audioFeedback';
+import { ProjectThumbnailPreview } from './ProjectThumbnailPreview';
 
 interface ProjectCardProps {
   project: Project;
+  onOpenPreview?: (project: Project) => void;
 }
 
-export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
+export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onOpenPreview }) => {
   return (
     <article
       id={`project-card-${project.name}`}
@@ -52,6 +55,15 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
             </div>
           </div>
         </div>
+
+        {/* Interactive Thumbnail Preview */}
+        <ProjectThumbnailPreview
+          project={project}
+          onOpenPreview={() => {
+            playUiPing();
+            onOpenPreview?.(project);
+          }}
+        />
 
         {/* Title & Repository Path */}
         <div>
@@ -102,7 +114,22 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
       </div>
 
       {/* Direct Action Buttons Footer */}
-      <div className="pt-4 mt-4 border-t border-zinc-900 grid grid-cols-2 gap-2">
+      <div className="pt-4 mt-4 border-t border-zinc-900 grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            playUiPing();
+            onOpenPreview?.(project);
+          }}
+          id={`project-demo-btn-${project.name}`}
+          className="py-2 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-100 hover:text-white font-semibold text-xs flex items-center justify-center gap-1.5 border border-zinc-700 hover:border-zinc-500 transition-colors cursor-pointer whitespace-nowrap"
+          title={`Launch interactive demo for ${project.title || project.name}`}
+        >
+          <Play className="w-3.5 h-3.5" />
+          <span>Demo</span>
+        </button>
+
         <a
           href={project.repoUrl}
           target="_blank"
@@ -112,11 +139,11 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
             playUiClick();
           }}
           id={`project-github-btn-${project.name}`}
-          className="py-2 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white font-medium text-xs flex items-center justify-center gap-1.5 border border-zinc-800 hover:border-zinc-700 transition-colors cursor-pointer"
+          className="py-2 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-200 hover:text-white font-medium text-xs flex items-center justify-center gap-1.5 border border-zinc-800 hover:border-zinc-700 transition-colors cursor-pointer whitespace-nowrap"
           title={`View ${project.name} on GitHub`}
         >
           <Github className="w-3.5 h-3.5" />
-          <span>GitHub</span>
+          <span>Code</span>
         </a>
 
         <a
@@ -128,11 +155,11 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
             playUiPing();
           }}
           id={`project-live-btn-${project.name}`}
-          className="py-2 px-3 rounded-lg bg-white hover:bg-zinc-200 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-          title={`Open live preview for ${project.title || project.name}`}
+          className="py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer whitespace-nowrap"
+          title={`Open live deployment for ${project.title || project.name}`}
         >
           <ExternalLink className="w-3.5 h-3.5" />
-          <span>View Live</span>
+          <span>Live</span>
         </a>
       </div>
     </article>

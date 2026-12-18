@@ -12,6 +12,7 @@ import { fallbackProjects, studentProfile } from '../data/portfolioData';
 import { ProjectCard } from './ProjectCard';
 import { ProjectCardSkeleton } from './ProjectCardSkeleton';
 import { GitHubStatsCard } from './GitHubStatsCard';
+import { ProjectPreviewModal } from './ProjectPreviewModal';
 import { playUiClick, playUiPing, playUiPop } from '../utils/audioFeedback';
 
 export const ProjectGallery: React.FC = () => {
@@ -20,6 +21,7 @@ export const ProjectGallery: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [lastSyncTime, setLastSyncTime] = useState<string>('Just now');
+  const [selectedPreviewProject, setSelectedPreviewProject] = useState<Project | null>(null);
 
   // Fetch real GitHub repos dynamically
   const fetchGitHubRepos = async () => {
@@ -148,12 +150,15 @@ export const ProjectGallery: React.FC = () => {
             </h2>
             <p className="text-sm text-zinc-400 max-w-xl">
               Live repositories synced from <a href={studentProfile.githubUrl} target="_blank" rel="noreferrer" className="text-zinc-200 hover:underline font-medium">@{studentProfile.githubUsername}</a>. 
-              Browse source code, highlights, and live previews.
+              Click any project card preview to launch an interactive demo sandbox.
             </p>
           </div>
 
           {/* GitHub Status & Refresh */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-[11px] text-zinc-400 tabular-nums hidden sm:inline">
+              Synced {lastSyncTime}
+            </span>
             <div className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300 font-medium tabular-nums flex items-center gap-2">
               <Github className="w-3.5 h-3.5 text-zinc-400" />
               <span>{projects.length} repos</span>
@@ -247,7 +252,11 @@ export const ProjectGallery: React.FC = () => {
             className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
           >
             {filteredProjects.map((project) => (
-              <ProjectCard key={project.name} project={project} />
+              <ProjectCard
+                key={project.name}
+                project={project}
+                onOpenPreview={setSelectedPreviewProject}
+              />
             ))}
           </div>
         ) : (
@@ -287,6 +296,11 @@ export const ProjectGallery: React.FC = () => {
         </div>
 
       </div>
+
+      <ProjectPreviewModal
+        project={selectedPreviewProject}
+        onClose={() => setSelectedPreviewProject(null)}
+      />
     </section>
   );
 };

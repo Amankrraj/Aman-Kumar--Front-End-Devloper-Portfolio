@@ -22,6 +22,14 @@ import {
 } from 'lucide-react';
 import { studentProfile } from '../data/portfolioData';
 import { StreetFighterGame } from './StreetFighterGame';
+import {
+  playJumpSwoosh,
+  playPunchImpact,
+  playUiClick,
+  playUiPing,
+  playUiPop,
+  playVictoryFanfare,
+} from '../utils/audioFeedback';
 
 type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 type ItemType = 'code' | 'commit' | 'star' | 'bug';
@@ -134,28 +142,44 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
   const particlesRef = useRef<Particle[]>([]);
   const gameLoopRef = useRef<number | null>(null);
   const lastTickRef = useRef<number>(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
-  // Web Audio Synthesizer (Zero external dependencies)
-  const playBeep = useCallback((freq: number, type: OscillatorType = 'sine', duration: number = 0.08) => {
-    if (!soundEnabled) return;
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + duration);
-    } catch {
-      // AudioContext unavailable or blocked
-    }
-  }, [soundEnabled]);
+  // Web Audio Synthesizer (Zero external dependencies, persistent AudioContext)
+  const playBeep = useCallback(
+    (freq: number, type: OscillatorType = 'sine', duration: number = 0.08, endFreq?: number) => {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new AudioCtx();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq !== undefined) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+        }
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.01);
+      } catch {
+        // AudioContext unavailable or blocked
+      }
+    },
+    [soundEnabled]
+  );
 
   // Spawn collectible logic
   const spawnCollectible = useCallback((currentSnake: Position[]): Collectible => {
@@ -253,15 +277,24 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
     setIsGameOver(false);
     setIsPaused(false);
     setIsPlaying(true);
-    playBeep(440, 'triangle', 0.1);
+    if (soundEnabled) {
+      playUiPing(880, 0.06);
+    }
+    playBeep(440, 'triangle', 0.12, 660);
   };
 
   const handleGameOver = () => {
     setIsGameOver(true);
     setIsPlaying(false);
-    playBeep(180, 'sawtooth', 0.25);
+    if (soundEnabled) {
+      playPunchImpact(false, 0.14);
+    }
+    playBeep(240, 'sawtooth', 0.28, 72);
     if (score > highScore) {
       setHighScore(score);
+      if (score > 0 && soundEnabled) {
+        setTimeout(() => playVictoryFanfare(0.12), 260);
+      }
       try {
         localStorage.setItem('aman-arcade-highscore', score.toString());
       } catch {
@@ -286,33 +319,49 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
       }
 
       const current = dirRef.current;
+      let turned = false;
       switch (e.key) {
         case 'ArrowUp':
         case 'w':
         case 'W':
-          if (current !== 'DOWN') nextDirRef.current = 'UP';
+          if (current !== 'DOWN' && nextDirRef.current !== 'UP') {
+            nextDirRef.current = 'UP';
+            turned = true;
+          }
           break;
         case 'ArrowDown':
         case 's':
         case 'S':
-          if (current !== 'UP') nextDirRef.current = 'DOWN';
+          if (current !== 'UP' && nextDirRef.current !== 'DOWN') {
+            nextDirRef.current = 'DOWN';
+            turned = true;
+          }
           break;
         case 'ArrowLeft':
         case 'a':
         case 'A':
-          if (current !== 'RIGHT') nextDirRef.current = 'LEFT';
+          if (current !== 'RIGHT' && nextDirRef.current !== 'LEFT') {
+            nextDirRef.current = 'LEFT';
+            turned = true;
+          }
           break;
         case 'ArrowRight':
         case 'd':
         case 'D':
-          if (current !== 'LEFT') nextDirRef.current = 'RIGHT';
+          if (current !== 'LEFT' && nextDirRef.current !== 'RIGHT') {
+            nextDirRef.current = 'RIGHT';
+            turned = true;
+          }
           break;
+      }
+      if (turned && activeTab === 'game' && isPlaying && !isPaused && soundEnabled) {
+        playJumpSwoosh(0.045);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlaying, isGameOver, activeTab]);
+  }, [isPlaying, isPaused, isGameOver, activeTab, soundEnabled]);
 
   // Main Canvas Render and Game Engine
   useEffect(() => {
@@ -375,13 +424,24 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
           // Check collectible collision
           if (head.x === collectibleRef.current.x && head.y === collectibleRef.current.y) {
             const earned = collectibleRef.current.points;
+            const prevLevel = Math.floor(score / 70) + 1;
             const newScore = score + earned;
+            const nextLevel = Math.floor(newScore / 70) + 1;
             setScore(newScore);
             setLinesOfCode((prev) => prev + (earned === 50 ? 5 : earned === 25 ? 3 : 1));
-            setLevel(Math.floor(newScore / 70) + 1);
+            setLevel(nextLevel);
 
             // Audio & particles
-            playBeep(earned === 50 ? 880 : earned === 25 ? 660 : 520, 'triangle', 0.08);
+            if (soundEnabled) {
+              if (nextLevel > prevLevel) {
+                playVictoryFanfare(0.11);
+              } else if (earned === 50) {
+                playUiPing(1320, 0.085);
+              } else {
+                playUiPop(0.055);
+              }
+            }
+            playBeep(earned === 50 ? 880 : earned === 25 ? 660 : 520, 'triangle', 0.09, earned === 50 ? 1175 : undefined);
             addParticles(head.x, head.y, earned === 50 ? '#f8fafc' : '#94a3b8', 10);
 
             // Respawn
@@ -537,11 +597,28 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
   // Handle on-screen D-pad direction input
   const handleDirectionPress = (dir: Direction) => {
     const current = dirRef.current;
-    if (dir === 'UP' && current !== 'DOWN') nextDirRef.current = 'UP';
-    if (dir === 'DOWN' && current !== 'UP') nextDirRef.current = 'DOWN';
-    if (dir === 'LEFT' && current !== 'RIGHT') nextDirRef.current = 'LEFT';
-    if (dir === 'RIGHT' && current !== 'LEFT') nextDirRef.current = 'RIGHT';
-    playBeep(320, 'sine', 0.04);
+    let changed = false;
+    if (dir === 'UP' && current !== 'DOWN') {
+      changed = nextDirRef.current !== 'UP';
+      nextDirRef.current = 'UP';
+    }
+    if (dir === 'DOWN' && current !== 'UP') {
+      changed = nextDirRef.current !== 'DOWN';
+      nextDirRef.current = 'DOWN';
+    }
+    if (dir === 'LEFT' && current !== 'RIGHT') {
+      changed = nextDirRef.current !== 'LEFT';
+      nextDirRef.current = 'LEFT';
+    }
+    if (dir === 'RIGHT' && current !== 'LEFT') {
+      changed = nextDirRef.current !== 'RIGHT';
+      nextDirRef.current = 'RIGHT';
+    }
+    if (changed && soundEnabled) {
+      playJumpSwoosh(0.05);
+    } else {
+      playBeep(320, 'sine', 0.04);
+    }
   };
 
   // Terminal command executor
@@ -549,6 +626,7 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
     if (e) e.preventDefault();
     const cmd = terminalInput.trim().toLowerCase();
     if (!cmd) return;
+    if (soundEnabled) playUiClick();
 
     const newHistory = [...terminalHistory, { type: 'input' as const, text: `$ ${terminalInput}` }];
 
@@ -625,6 +703,7 @@ export const DevArcadeGame: React.FC<DevArcadeGameProps> = ({
   };
 
   const copyQuickInstall = () => {
+    if (soundEnabled) playUiPing(2100, 0.05);
     navigator.clipboard.writeText(`npx aman-kumar`);
     setCopiedCmd(true);
     setTimeout(() => setCopiedCmd(false), 2000);

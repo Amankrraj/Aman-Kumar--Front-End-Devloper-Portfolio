@@ -1,4 +1,4 @@
-export type ArenaMusicId = 'cny_festival' | 'mahabharata' | 'neon_dojo';
+export type ArenaMusicId = 'cny_festival' | 'mahabharata' | 'neon_dojo' | 'glacier_peak';
 
 class ArenaMusicPlayer {
   private ctx: AudioContext | null = null;
@@ -270,9 +270,53 @@ class ArenaMusicPlayer {
     }
   }
 
+  private tickGlacierPeak(step: number) {
+    // Icy Arctic Dragon Peak in F# Minor: Crystalline Frost Bells + Sub-Zero Drone + Crisp Ice Shatter Hats
+    const frostLead: Array<number | null> = [
+      369.99, 440.0,  554.37, 659.25,
+      739.99, 659.25, 554.37, 440.0,
+      369.99, 493.88, 554.37, 739.99,
+      880.0,  739.99, 659.25, 554.37,
+      493.88, 554.37, 659.25, 739.99,
+      880.0,  987.77, 880.0,  739.99,
+      659.25, 554.37, 493.88, 440.0,
+      369.99, null,   554.37, 739.99,
+    ];
+    const arcticBass: Array<number | null> = [
+      92.5, null, null, null, 92.5, null, 110.0, null,
+      82.41, null, null, null, 82.41, null, 92.5, null,
+      73.42, null, null, null, 92.5, null, 110.0, null,
+      82.41, null, 92.5, null, 73.42, null, null, null,
+    ];
+
+    const i = step % 32;
+    const chime = frostLead[i];
+    if (chime) {
+      this.playTone(chime, 0.28, 'sine', 0.24, 0.004);
+      this.playTone(chime * 2, 0.16, 'triangle', 0.09, 0.004, 4800, 9);
+    }
+
+    const sub = arcticBass[i];
+    if (sub) {
+      this.playTone(sub, 0.45, 'sawtooth', 0.22, 0.02, 420);
+      this.playTone(sub * 2, 0.38, 'triangle', 0.14, 0.02, 650);
+    }
+
+    if (i % 4 === 0) {
+      this.playDrum(118, 36, 0.22, 0.48);
+    }
+    if (i % 4 === 2) {
+      this.playNoiseHit(0.08, 0.15, 3200);
+    }
+    if (i === 0 || i === 16) {
+      this.playTone(1108.73, 0.55, 'sine', 0.08, 0.01);
+    }
+  }
+
   private getStepIntervalMs(arena: ArenaMusicId): number {
     if (arena === 'cny_festival') return 205;
     if (arena === 'mahabharata') return 220;
+    if (arena === 'glacier_peak') return 195;
     return 180;
   }
 
@@ -289,6 +333,8 @@ class ArenaMusicPlayer {
         this.tickChineseNewYear(this.step);
       } else if (this.currentArena === 'mahabharata') {
         this.tickMahabharata(this.step);
+      } else if (this.currentArena === 'glacier_peak') {
+        this.tickGlacierPeak(this.step);
       } else {
         this.tickNeonDojo(this.step);
       }

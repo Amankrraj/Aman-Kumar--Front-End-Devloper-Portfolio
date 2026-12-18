@@ -182,12 +182,30 @@ export function playCardPullDownSound(volume = 0.14) {
   }
 }
 
+let cachedNoiseBuffer: AudioBuffer | null = null;
+let cachedNoiseSampleRate = 0;
+
+function getNoiseBuffer(ctx: AudioContext, durationSec = 0.35): AudioBuffer {
+  const targetLen = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+  if (cachedNoiseBuffer && cachedNoiseSampleRate === ctx.sampleRate && cachedNoiseBuffer.length >= targetLen) {
+    return cachedNoiseBuffer;
+  }
+  const buffer = ctx.createBuffer(1, targetLen, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < targetLen; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  cachedNoiseBuffer = buffer;
+  cachedNoiseSampleRate = ctx.sampleRate;
+  return buffer;
+}
+
 /**
  * Subtle crystal ping (bell / chime feedback)
  * Clean high-resonance sine wave (~80ms)
  */
-export function playUiPing(freq = 1980, volume = 0.045) {
-  if (!isAudioEnabled()) return;
+export function playUiPing(freq = 1980, volume = 0.045, force = false) {
+  if (!force && !isAudioEnabled()) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
@@ -217,7 +235,7 @@ export function playUiPing(freq = 1980, volume = 0.045) {
 /**
  * Subtle soft pop (pill / filter tab feedback)
  */
-export function playUiPop(volume = 0.04) {
+export function playUiPop(volume = 0.045) {
   if (!isAudioEnabled()) return;
   const ctx = getAudioContext();
   if (!ctx) return;
@@ -239,6 +257,181 @@ export function playUiPop(volume = 0.04) {
 
     osc.start(now);
     osc.stop(now + 0.045);
+  } catch {
+    // Graceful fallback
+  }
+}
+
+/**
+ * Synthesized airy jump / motion swoosh
+ * Combines filtered white-noise sweep with an upward triangle pitch glide
+ */
+export function playJumpSwoosh(volume = 0.12) {
+  if (!isAudioEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+
+    // Bandpass-swept air noise
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx, 0.25);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(420, now);
+    bp.frequency.exponentialRampToValueAtTime(1750, now + 0.13);
+    bp.Q.setValueAtTime(1.6, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, now);
+    nGain.gain.linearRampToValueAtTime(volume * 0.55, now + 0.025);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.16);
+
+    // Subtle upward spring tone
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(560, now + 0.12);
+
+    oGain.gain.setValueAtTime(volume * 0.6, now);
+    oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+    osc.connect(oGain);
+    oGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  } catch {
+    // Graceful fallback
+  }
+}
+
+/**
+ * Layered punch / impact hit synthesizer
+ * Low-end body thump + crisp filtered noise smack transient
+ */
+export function playPunchImpact(heavy = false, volume = 0.18) {
+  if (!isAudioEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const dur = heavy ? 0.18 : 0.11;
+
+    // Low-end kinetic body punch
+    const thump = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(heavy ? 145 : 185, now);
+    thump.frequency.exponentialRampToValueAtTime(heavy ? 34 : 52, now + dur);
+
+    tGain.gain.setValueAtTime(volume, now);
+    tGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    thump.connect(tGain);
+    tGain.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + dur + 0.01);
+
+    // Noise transient smack
+    const smack = ctx.createBufferSource();
+    smack.buffer = getNoiseBuffer(ctx, 0.2);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 880 : 1280, now);
+    bp.Q.setValueAtTime(0.85, now);
+
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(volume * 0.85, now);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, now + (heavy ? 0.12 : 0.07));
+
+    smack.connect(bp);
+    bp.connect(sGain);
+    sGain.connect(ctx.destination);
+    smack.start(now);
+    smack.stop(now + (heavy ? 0.13 : 0.08));
+  } catch {
+    // Graceful fallback
+  }
+}
+
+/**
+ * Celebratory synthesized Victory Fanfare
+ * Bright ascending C-major arcade arpeggio + warm harmonic chord resolve
+ */
+export function playVictoryFanfare(volume = 0.12) {
+  if (!isAudioEnabled()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const notes: Array<{ freq: number; offset: number; dur: number; peak: number }> = [
+      { freq: 523.25, offset: 0.0, dur: 0.13, peak: volume * 0.85 },   // C5
+      { freq: 659.25, offset: 0.09, dur: 0.13, peak: volume * 0.9 },   // E5
+      { freq: 783.99, offset: 0.18, dur: 0.15, peak: volume * 0.95 },  // G5
+      { freq: 1046.5, offset: 0.28, dur: 0.48, peak: volume * 1.1 },   // C6 hold
+    ];
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(3200, now);
+    lp.connect(ctx.destination);
+
+    for (const n of notes) {
+      const start = now + n.offset;
+      const osc = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.freq, start);
+
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(n.freq * 2, start);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(n.peak, start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + n.dur);
+
+      const overGain = ctx.createGain();
+      overGain.gain.setValueAtTime(n.peak * 0.25, start);
+      overGain.gain.exponentialRampToValueAtTime(0.0001, start + n.dur * 0.85);
+
+      osc.connect(gain);
+      overtone.connect(overGain);
+      gain.connect(lp);
+      overGain.connect(lp);
+
+      osc.start(start);
+      overtone.start(start);
+      osc.stop(start + n.dur + 0.02);
+      overtone.stop(start + n.dur + 0.02);
+    }
+
+    // Warm supporting triumph chord under the final C6
+    const chordStart = now + 0.28;
+    for (const f of [523.25, 659.25, 783.99]) {
+      const cOsc = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      cOsc.type = 'sine';
+      cOsc.frequency.setValueAtTime(f, chordStart);
+      cGain.gain.setValueAtTime(0.0001, chordStart);
+      cGain.gain.linearRampToValueAtTime(volume * 0.38, chordStart + 0.03);
+      cGain.gain.exponentialRampToValueAtTime(0.0001, chordStart + 0.52);
+      cOsc.connect(cGain);
+      cGain.connect(lp);
+      cOsc.start(chordStart);
+      cOsc.stop(chordStart + 0.54);
+    }
   } catch {
     // Graceful fallback
   }

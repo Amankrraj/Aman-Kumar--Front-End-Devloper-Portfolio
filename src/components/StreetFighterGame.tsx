@@ -34,6 +34,14 @@ import {
   Crown,
   BadgeCheck,
   Music,
+  Copy,
+  Link2,
+  Radio,
+  Wifi,
+  UserPlus,
+  MessageCircle,
+  Send,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
@@ -57,6 +65,29 @@ import {
   signInWithGoogle,
   signOutUser,
 } from '../firebase';
+import {
+  createDuelRoom,
+  DuelControlPacket,
+  DuelRoomDoc,
+  FighterSyncSnapshot,
+  GuestInputPacket,
+  HostStatePacket,
+  ICE_SERVERS,
+  joinDuelRoom,
+  leaveOrCloseDuelRoom,
+  normalizeRoomCode,
+  ProjectileSyncSnapshot,
+  subscribeDuelRoom,
+  subscribeGuestInputFallback,
+  subscribeHostStateFallback,
+  subscribeQuickChatFallback,
+  updateGuestDuelRoom,
+  updateHostDuelRoom,
+  waitForIceGathering,
+  writeGuestInputFallback,
+  writeHostStateFallback,
+  writeQuickChatFallback,
+} from '../utils/duelRoomSync';
 
 interface StreetFighterGameProps {
   soundEnabled: boolean;
@@ -192,6 +223,8 @@ const FIGHTER_W = 46;
 const FIGHTER_H = 112;
 const MAX_HP = 100;
 const MAX_ENERGY = 100;
+const QUICK_REACTIONS = ['🔥', '⚡', '👏', '😈', '😂'] as const;
+const QUICK_CHAT_PRESETS = ['GG!', 'Nice combo!', 'Rematch?', 'One more!', 'Wait up!'] as const;
 
 const ARENAS: ArenaPreset[] = [
   {
@@ -961,6 +994,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const cabinetRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const sfxNoiseBufRef = useRef<AudioBuffer | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
 
@@ -1089,9 +1123,91 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const victorySongTimerRef = useRef<number | null>(null);
   const [isVictorySongPlaying, setIsVictorySongPlaying] = useState(false);
 
+  // Online 2P Room Code & Hybrid WebRTC/Firestore Sync State
+  const [versusSubMode, setVersusSubMode] = useState<'online' | 'local'>('online');
+  const [duelRoom, setDuelRoom] = useState<DuelRoomDoc | null>(null);
+  const [onlineRole, setOnlineRole] = useState<'host' | 'guest' | null>(null);
+  const [joinCodeInput, setJoinCodeInput] = useState<string>('');
+  const [roomBusy, setRoomBusy] = useState<boolean>(false);
+  const [roomError, setRoomError] = useState<string>('');
+  const [roomNotice, setRoomNotice] = useState<string>('');
+  const [codeCopied, setCodeCopied] = useState<'code' | 'link' | null>(null);
+  const [p2pStatus, setP2pStatus] = useState<'idle' | 'signaling' | 'p2p' | 'cloud'>('idle');
+  const [pingMs, setPingMs] = useState<number | null>(null);
+  const [chatToast, setChatToast] = useState<{
+    sender: string;
+    text: string;
+    kind?: 'chat' | 'reaction' | 'rematch';
+    nonce: number;
+  } | null>(null);
+  const [quickChatInput, setQuickChatInput] = useState<string>('');
+  const [showStageQuickChat, setShowStageQuickChat] = useState<boolean>(false);
+  const [rematchRequestedFromGuest, setRematchRequestedFromGuest] = useState<boolean>(false);
+  const [guestRematchSent, setGuestRematchSent] = useState<boolean>(false);
+  const chatToastTimerRef = useRef<number | null>(null);
+  const lastQuickChatNonceRef = useRef<number>(0);
+
+  const versusSubModeRef = useRef<'online' | 'local'>('online');
+  const duelRoomRef = useRef<DuelRoomDoc | null>(null);
+  const onlineRoleRef = useRef<'host' | 'guest' | null>(null);
+  const p2pStatusRef = useRef<'idle' | 'signaling' | 'p2p' | 'cloud'>('idle');
+  const authUserRef = useRef<User | null>(null);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const dcRef = useRef<RTCDataChannel | null>(null);
+  const signalingKeyRef = useRef<string>('');
+  const appliedRemoteAnswerKeyRef = useRef<string>('');
+  const remoteGuestInputRef = useRef<GuestInputPacket>({
+    left: false,
+    right: false,
+    jump: false,
+    crouch: false,
+    guard: false,
+    attackKind: '',
+    attackSeq: 0,
+    seq: 0,
+  });
+  const lastConsumedGuestAttackSeqRef = useRef<number>(0);
+  const localGuestAttackSeqRef = useRef<number>(0);
+  const localGuestAttackKindRef = useRef<GuestInputPacket['attackKind']>('');
+  const localGuestSeqRef = useRef<number>(0);
+  const prevGuestAttackKeysRef = useRef({
+    punch: false,
+    kick: false,
+    special: false,
+    super: false,
+  });
+  const remoteHostStateRef = useRef<HostStatePacket | null>(null);
+  const lastAppliedHostSeqRef = useRef<number>(0);
+  const lastPlayedGuestSfxSeqRef = useRef<number>(0);
+  const hostSfxSeqRef = useRef<number>(0);
+  const hostSfxTypeRef = useRef<string>('');
+  const hostStateSeqRef = useRef<number>(0);
+  const lastFallbackWriteMsRef = useRef<number>(0);
+  const lastFallbackInputMsRef = useRef<number>(0);
+  const lastFallbackInputSigRef = useRef<string>('');
+  const lastFallbackMatchOverSentRef = useRef<boolean>(false);
+  const lastHandledMatchNonceRef = useRef<number>(0);
+  const lastBroadcastMatchStateRef = useRef<string>('');
+
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  useEffect(() => {
+    versusSubModeRef.current = versusSubMode;
+  }, [versusSubMode]);
+
+  useEffect(() => {
+    duelRoomRef.current = duelRoom;
+  }, [duelRoom]);
+
+  useEffect(() => {
+    onlineRoleRef.current = onlineRole;
+  }, [onlineRole]);
+
+  useEffect(() => {
+    p2pStatusRef.current = p2pStatus;
+  }, [p2pStatus]);
 
   useEffect(() => {
     difficultyRef.current = difficulty;
@@ -1101,10 +1217,30 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     arenaRef.current = arenaChoice;
   }, [arenaChoice]);
 
+  // Detect ?room=XXXXXX invite query parameter on load
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawCode = params.get('room');
+      if (rawCode) {
+        const clean = normalizeRoomCode(rawCode);
+        if (clean.length === 6) {
+          setMode('2p');
+          setVersusSubMode('online');
+          setJoinCodeInput(clean);
+          setRoomNotice(`Invite code ${clean} loaded — tap Join Room to connect & play!`);
+        }
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+  }, []);
+
   // Firebase Auth listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
+      authUserRef.current = user;
       if (user?.displayName) {
         setWinnerNameInput((prev) => {
           if (prev.trim()) return prev;
@@ -1215,99 +1351,221 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     };
   }, [matchState, isFullscreen, showControlsModal, showLeaderboardModal]);
 
-  // Synthesized Arcade Fighting Sound Effects
+  // Synthesized Arcade Fighting Sound Effects (Multi-layered Oscillators + Filtered Noise)
   const playSfx = useCallback(
-    (type: 'punch' | 'kick' | 'hit' | 'heavyHit' | 'block' | 'special' | 'super' | 'ko' | 'bell') => {
+    (
+      type:
+        | 'punch'
+        | 'kick'
+        | 'hit'
+        | 'heavyHit'
+        | 'block'
+        | 'special'
+        | 'super'
+        | 'ko'
+        | 'bell'
+        | 'jump'
+    ) => {
+      if (
+        onlineRoleRef.current === 'host' &&
+        modeRef.current === '2p' &&
+        versusSubModeRef.current === 'online'
+      ) {
+        hostSfxSeqRef.current += 1;
+        hostSfxTypeRef.current = type;
+      }
       if (!soundEnabledRef.current) return;
       try {
-        if (!audioCtxRef.current) {
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
           const AudioCtx =
             window.AudioContext ||
             (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
           audioCtxRef.current = new AudioCtx();
+          sfxNoiseBufRef.current = null;
         }
         const ctx = audioCtxRef.current;
         if (ctx.state === 'suspended') {
-          ctx.resume();
+          void ctx.resume();
         }
+        if (!sfxNoiseBufRef.current || sfxNoiseBufRef.current.sampleRate !== ctx.sampleRate) {
+          const len = Math.floor(ctx.sampleRate * 0.45);
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+          const ch = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+          sfxNoiseBufRef.current = buf;
+        }
+
         const now = ctx.currentTime;
+        const spawnNoise = (
+          filterType: BiquadFilterType,
+          freqStart: number,
+          freqEnd: number,
+          dur: number,
+          peak: number,
+          q = 1.0
+        ) => {
+          if (!sfxNoiseBufRef.current) return;
+          const src = ctx.createBufferSource();
+          src.buffer = sfxNoiseBufRef.current;
+          const filter = ctx.createBiquadFilter();
+          filter.type = filterType;
+          filter.frequency.setValueAtTime(freqStart, now);
+          filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + dur);
+          filter.Q.setValueAtTime(q, now);
+          const nGain = ctx.createGain();
+          nGain.gain.setValueAtTime(0.0001, now);
+          nGain.gain.linearRampToValueAtTime(peak, now + 0.008);
+          nGain.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+          src.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(ctx.destination);
+          src.start(now);
+          src.stop(now + dur + 0.015);
+        };
+
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.connect(gain);
         gain.connect(ctx.destination);
 
-        if (type === 'punch') {
+        if (type === 'jump') {
+          spawnNoise('bandpass', 420, 1850, 0.14, 0.09, 1.6);
           osc.type = 'triangle';
-          osc.frequency.setValueAtTime(260, now);
-          osc.frequency.exponentialRampToValueAtTime(90, now + 0.07);
+          osc.frequency.setValueAtTime(215, now);
+          osc.frequency.exponentialRampToValueAtTime(590, now + 0.13);
+          gain.gain.setValueAtTime(0.075, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        } else if (type === 'punch') {
+          spawnNoise('bandpass', 1500, 620, 0.065, 0.085, 1.2);
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(280, now);
+          osc.frequency.exponentialRampToValueAtTime(86, now + 0.07);
           gain.gain.setValueAtTime(0.08, now);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
           osc.start(now);
-          osc.stop(now + 0.08);
+          osc.stop(now + 0.085);
         } else if (type === 'kick') {
+          spawnNoise('bandpass', 960, 340, 0.11, 0.1, 1.0);
           osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(190, now);
-          osc.frequency.exponentialRampToValueAtTime(65, now + 0.11);
+          osc.frequency.setValueAtTime(205, now);
+          osc.frequency.exponentialRampToValueAtTime(62, now + 0.11);
           gain.gain.setValueAtTime(0.09, now);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
           osc.start(now);
-          osc.stop(now + 0.12);
+          osc.stop(now + 0.125);
         } else if (type === 'hit') {
+          // Layered punch impact: crisp noise smack + low body thump
+          spawnNoise('bandpass', 1240, 480, 0.075, 0.17, 0.85);
+          const sub = ctx.createOscillator();
+          const subGain = ctx.createGain();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(175, now);
+          sub.frequency.exponentialRampToValueAtTime(44, now + 0.1);
+          subGain.gain.setValueAtTime(0.16, now);
+          subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+          sub.connect(subGain);
+          subGain.connect(ctx.destination);
+          sub.start(now);
+          sub.stop(now + 0.115);
+
           osc.type = 'square';
-          osc.frequency.setValueAtTime(170, now);
-          osc.frequency.exponentialRampToValueAtTime(48, now + 0.09);
-          gain.gain.setValueAtTime(0.14, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          osc.frequency.setValueAtTime(160, now);
+          osc.frequency.exponentialRampToValueAtTime(50, now + 0.08);
+          gain.gain.setValueAtTime(0.085, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
           osc.start(now);
-          osc.stop(now + 0.1);
+          osc.stop(now + 0.095);
         } else if (type === 'heavyHit') {
+          // Heavy crunch impact: deep sub slam + wide noise crunch
+          spawnNoise('bandpass', 920, 260, 0.15, 0.22, 0.7);
+          const sub = ctx.createOscillator();
+          const subGain = ctx.createGain();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(140, now);
+          sub.frequency.exponentialRampToValueAtTime(28, now + 0.2);
+          subGain.gain.setValueAtTime(0.22, now);
+          subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+          sub.connect(subGain);
+          subGain.connect(ctx.destination);
+          sub.start(now);
+          sub.stop(now + 0.22);
+
           osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(135, now);
-          osc.frequency.exponentialRampToValueAtTime(32, now + 0.18);
-          gain.gain.setValueAtTime(0.18, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+          osc.frequency.setValueAtTime(138, now);
+          osc.frequency.exponentialRampToValueAtTime(34, now + 0.17);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.185);
           osc.start(now);
           osc.stop(now + 0.19);
         } else if (type === 'block') {
+          const clang = ctx.createOscillator();
+          const cGain = ctx.createGain();
+          clang.type = 'triangle';
+          clang.frequency.setValueAtTime(1040, now);
+          clang.frequency.exponentialRampToValueAtTime(520, now + 0.07);
+          cGain.gain.setValueAtTime(0.065, now);
+          cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+          clang.connect(cGain);
+          cGain.connect(ctx.destination);
+          clang.start(now);
+          clang.stop(now + 0.08);
+
           osc.type = 'triangle';
-          osc.frequency.setValueAtTime(620, now);
-          osc.frequency.exponentialRampToValueAtTime(320, now + 0.07);
+          osc.frequency.setValueAtTime(640, now);
+          osc.frequency.exponentialRampToValueAtTime(330, now + 0.07);
           gain.gain.setValueAtTime(0.09, now);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
           osc.start(now);
-          osc.stop(now + 0.08);
+          osc.stop(now + 0.085);
         } else if (type === 'special') {
+          spawnNoise('bandpass', 600, 2200, 0.17, 0.11, 1.4);
           osc.type = 'sawtooth';
           osc.frequency.setValueAtTime(220, now);
-          osc.frequency.exponentialRampToValueAtTime(780, now + 0.16);
+          osc.frequency.exponentialRampToValueAtTime(820, now + 0.16);
           gain.gain.setValueAtTime(0.11, now);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
           osc.start(now);
-          osc.stop(now + 0.18);
+          osc.stop(now + 0.185);
         } else if (type === 'super') {
+          spawnNoise('bandpass', 500, 2800, 0.28, 0.15, 1.2);
           osc.type = 'sawtooth';
           osc.frequency.setValueAtTime(180, now);
-          osc.frequency.exponentialRampToValueAtTime(1040, now + 0.28);
-          gain.gain.setValueAtTime(0.16, now);
+          osc.frequency.exponentialRampToValueAtTime(1080, now + 0.28);
+          gain.gain.setValueAtTime(0.15, now);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
           osc.start(now);
-          osc.stop(now + 0.32);
+          osc.stop(now + 0.325);
         } else if (type === 'ko') {
+          spawnNoise('lowpass', 950, 140, 0.42, 0.22, 0.7);
           osc.type = 'sawtooth';
-          osc.frequency.setValueAtTime(160, now);
-          osc.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+          osc.frequency.setValueAtTime(165, now);
+          osc.frequency.exponentialRampToValueAtTime(26, now + 0.55);
           gain.gain.setValueAtTime(0.2, now);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
           osc.start(now);
-          osc.stop(now + 0.58);
+          osc.stop(now + 0.59);
         } else if (type === 'bell') {
+          const chime = ctx.createOscillator();
+          const chGain = ctx.createGain();
+          chime.type = 'sine';
+          chime.frequency.setValueAtTime(1480, now);
+          chime.frequency.setValueAtTime(1976, now + 0.09);
+          chGain.gain.setValueAtTime(0.045, now);
+          chGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+          chime.connect(chGain);
+          chGain.connect(ctx.destination);
+          chime.start(now);
+          chime.stop(now + 0.27);
+
           osc.type = 'sine';
           osc.frequency.setValueAtTime(740, now);
           osc.frequency.setValueAtTime(988, now + 0.09);
           gain.gain.setValueAtTime(0.1, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
           osc.start(now);
-          osc.stop(now + 0.25);
+          osc.stop(now + 0.27);
         }
       } catch {
         // ignore audio errors
@@ -1550,6 +1808,38 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         const beat = 60 / 88;
 
         if (isVictory) {
+          // Bright synthesized Victory Fanfare brass arpeggio intro before the chill rap pocket
+          const fanfareNotes: Array<[number, number, number]> = [
+            [440.0, 0.0, 0.16],   // A4
+            [523.25, 0.14, 0.16], // C5
+            [659.25, 0.28, 0.18], // E5
+            [880.0, 0.44, 0.62],  // A5 triumph hold
+          ];
+          for (const [fFreq, fSec, fDur] of fanfareNotes) {
+            const fOsc = ctx.createOscillator();
+            const fHarm = ctx.createOscillator();
+            const fFilter = ctx.createBiquadFilter();
+            const fEnv = ctx.createGain();
+            fOsc.type = 'triangle';
+            fHarm.type = 'sine';
+            fOsc.frequency.setValueAtTime(fFreq, t0 + fSec);
+            fHarm.frequency.setValueAtTime(fFreq * 2, t0 + fSec);
+            fFilter.type = 'lowpass';
+            fFilter.frequency.setValueAtTime(2800, t0 + fSec);
+            fEnv.gain.setValueAtTime(0.0001, t0 + fSec);
+            fEnv.gain.linearRampToValueAtTime(0.22, t0 + fSec + 0.015);
+            fEnv.gain.exponentialRampToValueAtTime(0.0008, t0 + fSec + fDur);
+            fOsc.connect(fFilter);
+            fHarm.connect(fFilter);
+            fFilter.connect(fEnv);
+            fEnv.connect(masterGain);
+            fOsc.start(t0 + fSec);
+            fHarm.start(t0 + fSec);
+            fOsc.stop(t0 + fSec + fDur + 0.02);
+            fHarm.stop(t0 + fSec + fDur + 0.02);
+            createdNodes.push(fOsc, fHarm, fFilter, fEnv);
+          }
+
           // 4-bar Smooth & Simple Chill Rap Victory Loop (16 beats ≈ 10.9s)
           const totalBars = 4;
 
@@ -1741,12 +2031,14 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   }, []);
 
   const startRound = useCallback(
-    (roundNum: number, keepEnergy = false) => {
+    (roundNum: number, keepEnergy = false, p1IdxOverride?: number, p2IdxOverride?: number) => {
       const prevP1Energy = keepEnergy ? Math.min(MAX_ENERGY, p1Ref.current.energy + 15) : 30;
       const prevP2Energy = keepEnergy ? Math.min(MAX_ENERGY, p2Ref.current.energy + 15) : 30;
+      const resolvedP1 = FIGHTERS[p1IdxOverride ?? p1Choice] || FIGHTERS[0];
+      const resolvedP2 = FIGHTERS[p2IdxOverride ?? p2Choice] || FIGHTERS[2];
 
-      p1Ref.current = createFighter(FIGHTERS[p1Choice], 185, 1);
-      p2Ref.current = createFighter(FIGHTERS[p2Choice], STAGE_W - 185, -1);
+      p1Ref.current = createFighter(resolvedP1, 185, 1);
+      p2Ref.current = createFighter(resolvedP2, STAGE_W - 185, -1);
       p1Ref.current.energy = prevP1Energy;
       p2Ref.current.energy = prevP2Energy;
 
@@ -1948,29 +2240,867 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
     };
   }, []);
 
+  const cleanupPeerConnection = useCallback(() => {
+    if (dcRef.current) {
+      try {
+        dcRef.current.onopen = null;
+        dcRef.current.onmessage = null;
+        dcRef.current.onclose = null;
+        dcRef.current.onerror = null;
+        dcRef.current.close();
+      } catch {
+        // ignore
+      }
+      dcRef.current = null;
+    }
+    if (pcRef.current) {
+      try {
+        pcRef.current.ondatachannel = null;
+        pcRef.current.onconnectionstatechange = null;
+        pcRef.current.close();
+      } catch {
+        // ignore
+      }
+      pcRef.current = null;
+    }
+    signalingKeyRef.current = '';
+    appliedRemoteAnswerKeyRef.current = '';
+    setP2pStatus('idle');
+    setPingMs(null);
+  }, []);
+
+  const pushChatToast = useCallback(
+    (sender: string, text: string, nonce: number, kind: 'chat' | 'reaction' | 'rematch' = 'chat') => {
+      setChatToast({ sender, text, kind, nonce });
+      if (chatToastTimerRef.current !== null) {
+        window.clearTimeout(chatToastTimerRef.current);
+      }
+      chatToastTimerRef.current = window.setTimeout(() => {
+        setChatToast((prev) => (prev && prev.nonce === nonce ? null : prev));
+        chatToastTimerRef.current = null;
+      }, 3600);
+    },
+    []
+  );
+
+  const sendQuickChatOrReaction = useCallback(
+    async (rawText: string, kind: 'chat' | 'reaction' = 'chat') => {
+      const clean = rawText.trim().slice(0, 48);
+      if (!clean) return;
+      const nonce = Date.now();
+      const room = duelRoomRef.current;
+      const role = onlineRoleRef.current;
+
+      if (versusSubModeRef.current === 'online' && room && role) {
+        const sender =
+          role === 'host' ? room.hostName || 'Player 1' : room.guestName || 'Player 2';
+        setQuickChatInput('');
+        setShowStageQuickChat(false);
+        pushChatToast('You', clean, nonce, kind);
+
+        const dc = dcRef.current;
+        if (dc && dc.readyState === 'open') {
+          try {
+            const pkt: DuelControlPacket = {
+              type: 'chat',
+              kind,
+              sender,
+              text: clean,
+              nonce,
+            };
+            dc.send(JSON.stringify(pkt));
+          } catch {
+            // fallback sync below covers delivery
+          }
+        }
+        const uid = authUserRef.current?.uid || auth.currentUser?.uid;
+        if (uid) {
+          await writeQuickChatFallback(room.roomCode, uid, sender, kind, clean, nonce).catch(
+            () => {}
+          );
+        }
+        return;
+      }
+
+      // Same-Device 2P Versus local hype reactions & callouts
+      setShowStageQuickChat(false);
+      pushChatToast('2P Versus', clean, nonce, kind);
+    },
+    [pushChatToast]
+  );
+
+  const handleGuestRequestRematch = useCallback(async () => {
+    const room = duelRoomRef.current;
+    if (!room || onlineRoleRef.current !== 'guest') return;
+    const nonce = Date.now();
+    const sender = room.guestName || 'Player 2';
+    setGuestRematchSent(true);
+    pushChatToast('You', 'Rematch request sent!', nonce, 'rematch');
+
+    const dc = dcRef.current;
+    if (dc && dc.readyState === 'open') {
+      try {
+        const pkt: DuelControlPacket = {
+          type: 'rematch',
+          sender,
+          nonce,
+        };
+        dc.send(JSON.stringify(pkt));
+      } catch {
+        // fallback delivery handles notification
+      }
+    }
+    const uid = authUserRef.current?.uid || auth.currentUser?.uid;
+    if (uid) {
+      await writeQuickChatFallback(
+        room.roomCode,
+        uid,
+        sender,
+        'rematch',
+        'Wants an instant rematch!',
+        nonce
+      ).catch(() => {});
+    }
+  }, [pushChatToast]);
+
+  const ensureSignedInForRoom = useCallback(async (): Promise<User | null> => {
+    if (auth.currentUser) return auth.currentUser;
+    try {
+      const cred = await signInWithGoogle();
+      authUserRef.current = cred.user;
+      return cred.user;
+    } catch {
+      setRoomError('Sign in with Google to host or join an online 2P room.');
+      return null;
+    }
+  }, []);
+
+  const handleCreateDuelRoom = useCallback(async () => {
+    if (roomBusy) return;
+    setRoomError('');
+    setRoomNotice('');
+    setRoomBusy(true);
+    try {
+      const user = await ensureSignedInForRoom();
+      if (!user) return;
+      const prevRoom = duelRoomRef.current;
+      const prevRole = onlineRoleRef.current;
+      if (prevRoom && prevRole) {
+        await leaveOrCloseDuelRoom(prevRoom.roomCode, prevRole);
+      }
+      cleanupPeerConnection();
+      remoteGuestInputRef.current = {
+        left: false,
+        right: false,
+        jump: false,
+        crouch: false,
+        guard: false,
+        attackKind: '',
+        attackSeq: 0,
+        seq: 0,
+      };
+      lastConsumedGuestAttackSeqRef.current = 0;
+      hostStateSeqRef.current = 0;
+      lastHandledMatchNonceRef.current = 0;
+
+      const currentArena = ARENAS.find((a) => a.id === arenaChoice) || ARENAS[0];
+      const room = await createDuelRoom({
+        user,
+        hostFighter: FIGHTERS[p1Choice].name,
+        guestFighter: FIGHTERS[p2Choice].name,
+        arena: currentArena.name,
+      });
+
+      setMode('2p');
+      setVersusSubMode('online');
+      setOnlineRole('host');
+      onlineRoleRef.current = 'host';
+      setDuelRoom(room);
+      duelRoomRef.current = room;
+      setRoomNotice(`Room ${room.roomCode} ready! Share this code or link with your friend.`);
+    } catch (err) {
+      setRoomError(err instanceof Error ? err.message : 'Could not create room.');
+    } finally {
+      setRoomBusy(false);
+    }
+  }, [arenaChoice, cleanupPeerConnection, ensureSignedInForRoom, p1Choice, p2Choice, roomBusy]);
+
+  const handleJoinDuelRoom = useCallback(
+    async (explicitCode?: string) => {
+      if (roomBusy) return;
+      const cleanCode = normalizeRoomCode(explicitCode ?? joinCodeInput);
+      if (cleanCode.length !== 6) {
+        setRoomError('Enter the 6-character room code from your friend.');
+        return;
+      }
+      setRoomError('');
+      setRoomNotice('');
+      setRoomBusy(true);
+      try {
+        const user = await ensureSignedInForRoom();
+        if (!user) return;
+        const prevRoom = duelRoomRef.current;
+        const prevRole = onlineRoleRef.current;
+        if (prevRoom && prevRole) {
+          await leaveOrCloseDuelRoom(prevRoom.roomCode, prevRole);
+        }
+        cleanupPeerConnection();
+        remoteHostStateRef.current = null;
+        lastAppliedHostSeqRef.current = 0;
+        lastPlayedGuestSfxSeqRef.current = 0;
+        localGuestAttackSeqRef.current = 0;
+        localGuestAttackKindRef.current = '';
+        localGuestSeqRef.current = 0;
+
+        const room = await joinDuelRoom({
+          roomCode: cleanCode,
+          user,
+          guestFighter: FIGHTERS[p2Choice].name,
+        });
+
+        lastHandledMatchNonceRef.current = room.matchNonce;
+        const arenaMatch = ARENAS.find((a) => a.name === room.arena);
+        if (arenaMatch) setArenaChoice(arenaMatch.id);
+        const hostIdx = FIGHTERS.findIndex((f) => f.name === room.hostFighter);
+        if (hostIdx >= 0) setP1Choice(hostIdx);
+        const guestIdx = FIGHTERS.findIndex((f) => f.name === room.guestFighter);
+        if (guestIdx >= 0) setP2Choice(guestIdx);
+
+        setMode('2p');
+        setVersusSubMode('online');
+        setJoinCodeInput(cleanCode);
+        setOnlineRole('guest');
+        onlineRoleRef.current = 'guest';
+        setDuelRoom(room);
+        duelRoomRef.current = room;
+        setRoomNotice(
+          room.status === 'playing'
+            ? 'Connected! Syncing live match...'
+            : `Joined ${room.hostName}'s room! Pick your fighter — Host starts the fight.`
+        );
+      } catch (err) {
+        setRoomError(err instanceof Error ? err.message : 'Could not join room.');
+      } finally {
+        setRoomBusy(false);
+      }
+    },
+    [cleanupPeerConnection, ensureSignedInForRoom, joinCodeInput, p2Choice, roomBusy]
+  );
+
+  const handleLeaveDuelRoom = useCallback(async () => {
+    const active = duelRoomRef.current;
+    const role = onlineRoleRef.current;
+    cleanupPeerConnection();
+    setDuelRoom(null);
+    duelRoomRef.current = null;
+    setOnlineRole(null);
+    onlineRoleRef.current = null;
+    setRoomError('');
+    setRoomNotice('');
+    setRematchRequestedFromGuest(false);
+    setGuestRematchSent(false);
+    setChatToast(null);
+    setShowStageQuickChat(false);
+    remoteHostStateRef.current = null;
+    if (matchStateRef.current !== 'TITLE_MENU') {
+      matchStateRef.current = 'TITLE_MENU';
+      setMatchState('TITLE_MENU');
+      stopVictorySong();
+    }
+    if (active && role) {
+      await leaveOrCloseDuelRoom(active.roomCode, role);
+    }
+  }, [cleanupPeerConnection, stopVictorySong]);
+
+  const copyTextWithFallback = useCallback(async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fall through to textarea copy fallback
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const handleCopyRoomCode = useCallback(async () => {
+    const code = duelRoomRef.current?.roomCode;
+    if (!code) return;
+    const copied = await copyTextWithFallback(code);
+    if (copied) {
+      setCodeCopied('code');
+      window.setTimeout(() => setCodeCopied((c) => (c === 'code' ? null : c)), 2000);
+    } else {
+      setRoomNotice(`Share code: ${code}`);
+    }
+  }, [copyTextWithFallback]);
+
+  const handleCopyInviteLink = useCallback(async () => {
+    const code = duelRoomRef.current?.roomCode;
+    if (!code) return;
+    const url = `${window.location.origin}${window.location.pathname}?room=${code}`;
+    const copied = await copyTextWithFallback(url);
+    if (copied) {
+      setCodeCopied('link');
+      window.setTimeout(() => setCodeCopied((c) => (c === 'link' ? null : c)), 2000);
+    } else {
+      setRoomNotice(`Share code: ${code}`);
+    }
+  }, [copyTextWithFallback]);
+
+  // Subscribe to active DuelRoom document + orchestrate WebRTC signaling & match launches
+  const duelRoomCode = duelRoom?.roomCode || '';
+  useEffect(() => {
+    if (!duelRoomCode) return;
+
+    const unsubscribe = subscribeDuelRoom(
+      duelRoomCode,
+      (room) => {
+        if (!room || room.status === 'finished') {
+          const role = onlineRoleRef.current;
+          cleanupPeerConnection();
+          setDuelRoom(null);
+          duelRoomRef.current = null;
+          setOnlineRole(null);
+          onlineRoleRef.current = null;
+          remoteHostStateRef.current = null;
+          if (matchStateRef.current !== 'TITLE_MENU') {
+            matchStateRef.current = 'TITLE_MENU';
+            setMatchState('TITLE_MENU');
+            stopVictorySong();
+          }
+          if (role === 'guest') {
+            setRoomNotice('Host closed the room.');
+          }
+          return;
+        }
+
+        setDuelRoom(room);
+        duelRoomRef.current = room;
+
+        // Keep Stage & Fighter Roster synced cleanly
+        const matchedArena = ARENAS.find((a) => a.name === room.arena);
+        if (matchedArena && matchedArena.id !== arenaRef.current) {
+          setArenaChoice(matchedArena.id);
+        }
+        const hostIdx = FIGHTERS.findIndex((f) => f.name === room.hostFighter);
+        if (hostIdx >= 0) {
+          setP1Choice((prev) => (prev === hostIdx ? prev : hostIdx));
+        }
+        const guestIdx = FIGHTERS.findIndex((f) => f.name === room.guestFighter);
+        if (guestIdx >= 0) {
+          setP2Choice((prev) => (prev === guestIdx ? prev : guestIdx));
+        }
+
+        const role = onlineRoleRef.current;
+
+        if (role === 'host') {
+          if (!room.guestUid) {
+            if (signalingKeyRef.current) {
+              cleanupPeerConnection();
+              remoteGuestInputRef.current = {
+                left: false,
+                right: false,
+                jump: false,
+                crouch: false,
+                guard: false,
+                attackKind: '',
+                attackSeq: 0,
+                seq: 0,
+              };
+              lastConsumedGuestAttackSeqRef.current = 0;
+            }
+            if (matchStateRef.current !== 'TITLE_MENU' && matchStateRef.current !== 'MATCH_OVER') {
+              matchStateRef.current = 'TITLE_MENU';
+              setMatchState('TITLE_MENU');
+              stopVictorySong();
+              setRoomNotice('Friend left the room. Share the code to invite someone else.');
+            }
+            return;
+          }
+
+          // Friend joined -> start WebRTC Offer if not already started for this guest
+          const key = `host:${room.roomCode}:${room.guestUid}`;
+          if (signalingKeyRef.current !== key) {
+            cleanupPeerConnection();
+            signalingKeyRef.current = key;
+            setP2pStatus('signaling');
+            setRoomError('');
+            setRoomNotice(`${room.guestName || 'Friend'} joined! Tap Start Fight whenever ready.`);
+
+            try {
+              const pc = new RTCPeerConnection(ICE_SERVERS);
+              pcRef.current = pc;
+              const dc = pc.createDataChannel('street-clash-2p', {
+                ordered: false,
+                maxRetransmits: 0,
+              });
+              dcRef.current = dc;
+              dc.onopen = () => {
+                setP2pStatus('p2p');
+              };
+              dc.onclose = () => {
+                setP2pStatus((prev) => (prev === 'p2p' ? 'cloud' : prev));
+              };
+              dc.onmessage = (ev) => {
+                try {
+                  const raw = JSON.parse(String(ev.data)) as Partial<DuelControlPacket> &
+                    Partial<GuestInputPacket>;
+                  if (raw && typeof raw.type === 'string') {
+                    if (raw.type === 'ping' && typeof raw.ts === 'number') {
+                      if (dc.readyState === 'open') {
+                        const pong: DuelControlPacket = { type: 'pong', ts: raw.ts };
+                        dc.send(JSON.stringify(pong));
+                      }
+                      return;
+                    }
+                    if (raw.type === 'pong' && typeof raw.ts === 'number') {
+                      setPingMs(Math.max(1, Math.round(performance.now() - raw.ts)));
+                      return;
+                    }
+                    if (raw.type === 'chat' && typeof raw.text === 'string') {
+                      const n = typeof raw.nonce === 'number' ? raw.nonce : Date.now();
+                      if (n > lastQuickChatNonceRef.current) {
+                        lastQuickChatNonceRef.current = n;
+                        pushChatToast(
+                          String(raw.sender || 'Friend'),
+                          raw.text,
+                          n,
+                          raw.kind === 'reaction' ? 'reaction' : 'chat'
+                        );
+                      }
+                      return;
+                    }
+                    if (raw.type === 'rematch') {
+                      const n = typeof raw.nonce === 'number' ? raw.nonce : Date.now();
+                      if (n > lastQuickChatNonceRef.current) {
+                        lastQuickChatNonceRef.current = n;
+                        setRematchRequestedFromGuest(true);
+                        pushChatToast(
+                          String(raw.sender || 'Friend'),
+                          'Wants an instant rematch!',
+                          n,
+                          'rematch'
+                        );
+                      }
+                      return;
+                    }
+                  }
+                  const pkt = raw as GuestInputPacket;
+                  if (pkt && typeof pkt.seq === 'number' && pkt.seq >= remoteGuestInputRef.current.seq) {
+                    remoteGuestInputRef.current = pkt;
+                  }
+                } catch {
+                  // ignore malformed UDP packet
+                }
+              };
+
+              void (async () => {
+                try {
+                  const offer = await pc.createOffer();
+                  await pc.setLocalDescription(offer);
+                  const sdp = await waitForIceGathering(pc, 1200);
+                  if (pcRef.current === pc && sdp) {
+                    await updateHostDuelRoom(room.roomCode, { offerSdp: sdp });
+                  }
+                } catch {
+                  // Cloud fallback engages automatically if WebRTC offer fails
+                }
+              })();
+            } catch {
+              setP2pStatus('cloud');
+            }
+          }
+
+          // Apply incoming WebRTC Answer SDP from Guest
+          if (room.answerSdp && pcRef.current) {
+            const ansKey = `${room.guestUid}:${room.answerSdp.slice(0, 64)}`;
+            if (appliedRemoteAnswerKeyRef.current !== ansKey) {
+              appliedRemoteAnswerKeyRef.current = ansKey;
+              void pcRef.current
+                .setRemoteDescription({ type: 'answer', sdp: room.answerSdp })
+                .catch(() => {
+                  // fallback handles transport
+                });
+            }
+          }
+        } else if (role === 'guest') {
+          // Guest creates WebRTC Answer when Host Offer arrives
+          if (room.offerSdp && !room.answerSdp) {
+            const key = `guest:${room.roomCode}:${room.offerSdp.slice(0, 48)}`;
+            if (signalingKeyRef.current !== key) {
+              cleanupPeerConnection();
+              signalingKeyRef.current = key;
+              setP2pStatus('signaling');
+
+              try {
+                const pc = new RTCPeerConnection(ICE_SERVERS);
+                pcRef.current = pc;
+                pc.ondatachannel = (ev) => {
+                  const dc = ev.channel;
+                  dcRef.current = dc;
+                  dc.onopen = () => {
+                    setP2pStatus('p2p');
+                  };
+                  dc.onclose = () => {
+                    setP2pStatus((prev) => (prev === 'p2p' ? 'cloud' : prev));
+                  };
+                  dc.onmessage = (msg) => {
+                    try {
+                      const raw = JSON.parse(String(msg.data)) as Partial<DuelControlPacket> &
+                        Partial<HostStatePacket>;
+                      if (raw && typeof raw.type === 'string') {
+                        if (raw.type === 'ping' && typeof raw.ts === 'number') {
+                          if (dc.readyState === 'open') {
+                            const pong: DuelControlPacket = { type: 'pong', ts: raw.ts };
+                            dc.send(JSON.stringify(pong));
+                          }
+                          return;
+                        }
+                        if (raw.type === 'pong' && typeof raw.ts === 'number') {
+                          setPingMs(Math.max(1, Math.round(performance.now() - raw.ts)));
+                          return;
+                        }
+                        if (raw.type === 'chat' && typeof raw.text === 'string') {
+                          const n = typeof raw.nonce === 'number' ? raw.nonce : Date.now();
+                          if (n > lastQuickChatNonceRef.current) {
+                            lastQuickChatNonceRef.current = n;
+                            pushChatToast(
+                              String(raw.sender || 'Host'),
+                              raw.text,
+                              n,
+                              raw.kind === 'reaction' ? 'reaction' : 'chat'
+                            );
+                          }
+                          return;
+                        }
+                      }
+                      const pkt = raw as HostStatePacket;
+                      if (pkt && typeof pkt.seq === 'number' && pkt.seq > lastAppliedHostSeqRef.current) {
+                        remoteHostStateRef.current = pkt;
+                      }
+                    } catch {
+                      // ignore malformed packet
+                    }
+                  };
+                };
+
+                void (async () => {
+                  try {
+                    await pc.setRemoteDescription({ type: 'offer', sdp: room.offerSdp });
+                    const answer = await pc.createAnswer();
+                    await pc.setLocalDescription(answer);
+                    const sdp = await waitForIceGathering(pc, 1200);
+                    if (pcRef.current === pc && sdp) {
+                      await updateGuestDuelRoom(room.roomCode, { answerSdp: sdp });
+                    }
+                  } catch {
+                    setP2pStatus('cloud');
+                  }
+                })();
+              } catch {
+                setP2pStatus('cloud');
+              }
+            }
+          }
+
+          // Launch Guest screen automatically when Host starts or restarts the match
+          if (room.status === 'playing' && room.matchNonce > lastHandledMatchNonceRef.current) {
+            lastHandledMatchNonceRef.current = room.matchNonce;
+            p1WinsRef.current = 0;
+            p2WinsRef.current = 0;
+            p1ScoreRef.current = 0;
+            p2ScoreRef.current = 0;
+            p1MaxComboRef.current = 0;
+            p2MaxComboRef.current = 0;
+            p1PerfectRef.current = 0;
+            p2PerfectRef.current = 0;
+            setScoreSubmitted(false);
+            setSavedRank(null);
+            setSavedEntryId(null);
+            setGlobalPublishStatus('idle');
+            setGlobalPublishMsg('');
+            setShowControlsModal(false);
+            setShowLeaderboardModal(false);
+            setListeningTarget(null);
+            setRematchRequestedFromGuest(false);
+            setGuestRematchSent(false);
+            setShowStageQuickChat(false);
+            stopVictorySong();
+
+            const f1 = FIGHTERS.find((f) => f.name === room.hostFighter) || FIGHTERS[0];
+            const f2 = FIGHTERS.find((f) => f.name === room.guestFighter) || FIGHTERS[2];
+            p1Ref.current = createFighter(f1, 185, 1);
+            p2Ref.current = createFighter(f2, STAGE_W - 185, -1);
+            p1Ref.current.energy = 30;
+            p2Ref.current.energy = 30;
+            projectilesRef.current = [];
+            sparksRef.current = [];
+            calloutsRef.current = [];
+            comboWavesRef.current = [];
+            remoteHostStateRef.current = null;
+            lastAppliedHostSeqRef.current = 0;
+            lastPlayedGuestSfxSeqRef.current = 0;
+            localGuestAttackSeqRef.current = 0;
+            localGuestAttackKindRef.current = '';
+            timerRef.current = 99;
+            roundRef.current = 1;
+            matchStateRef.current = 'ROUND_INTRO';
+            setMatchState('ROUND_INTRO');
+            void enterFullscreen(true);
+            playSfx('bell');
+            syncHud({
+              bannerText: 'ROUND 1',
+              bannerSub: 'ONLINE VERSUS',
+              matchWinner: '',
+            });
+          }
+        }
+      },
+      (err) => {
+        setRoomError(err.message);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [duelRoomCode, cleanupPeerConnection, enterFullscreen, playSfx, pushChatToast, stopVictorySong, syncHud]);
+
+  // Propagate local lobby Arena / Fighter selection changes to Firestore room
+  useEffect(() => {
+    const room = duelRoomRef.current;
+    const role = onlineRoleRef.current;
+    if (!room || !role || room.status === 'playing' || room.status === 'finished') return;
+
+    if (role === 'host') {
+      const hostFighterName = FIGHTERS[p1Choice].name;
+      const arenaName = (ARENAS.find((a) => a.id === arenaChoice) || ARENAS[0]).name;
+      if (room.hostFighter !== hostFighterName || room.arena !== arenaName) {
+        void updateHostDuelRoom(room.roomCode, {
+          hostFighter: hostFighterName,
+          arena: arenaName,
+        }).catch(() => {});
+      }
+    } else if (role === 'guest') {
+      const guestFighterName = FIGHTERS[p2Choice].name;
+      if (room.guestFighter !== guestFighterName) {
+        void updateGuestDuelRoom(room.roomCode, {
+          guestFighter: guestFighterName,
+        }).catch(() => {});
+      }
+    }
+  }, [arenaChoice, p1Choice, p2Choice]);
+
+  // Automatic Cloud Fallback when P2P DataChannel doesn't open within 2.5s
+  const duelGuestUid = duelRoom?.guestUid || '';
+  const duelStatus = duelRoom?.status || '';
+  useEffect(() => {
+    if (!duelRoomCode || !duelGuestUid || (duelStatus !== 'ready' && duelStatus !== 'playing')) {
+      return;
+    }
+    if (p2pStatus === 'p2p') return;
+
+    const timer = window.setTimeout(() => {
+      setP2pStatus((prev) => (prev === 'p2p' ? 'p2p' : 'cloud'));
+    }, 2400);
+
+    let unsubFallback: (() => void) | undefined;
+    if (p2pStatus === 'cloud') {
+      if (onlineRole === 'host') {
+        unsubFallback = subscribeGuestInputFallback(duelRoomCode, (pkt) => {
+          if (pkt.seq >= remoteGuestInputRef.current.seq) {
+            remoteGuestInputRef.current = pkt;
+          }
+        });
+      } else if (onlineRole === 'guest') {
+        unsubFallback = subscribeHostStateFallback(duelRoomCode, (pkt) => {
+          if (pkt.seq > lastAppliedHostSeqRef.current) {
+            remoteHostStateRef.current = pkt;
+          }
+        });
+      }
+    }
+
+    return () => {
+      window.clearTimeout(timer);
+      if (unsubFallback) unsubFallback();
+    };
+  }, [duelRoomCode, duelGuestUid, duelStatus, onlineRole, p2pStatus]);
+
+  // Measure live WebRTC P2P round-trip latency every 1.5s
+  useEffect(() => {
+    if (!duelRoomCode || p2pStatus !== 'p2p') {
+      setPingMs(null);
+      return;
+    }
+    const sendPing = () => {
+      const dc = dcRef.current;
+      if (dc && dc.readyState === 'open') {
+        try {
+          const pkt: DuelControlPacket = { type: 'ping', ts: performance.now() };
+          dc.send(JSON.stringify(pkt));
+        } catch {
+          // ignore
+        }
+      }
+    };
+    sendPing();
+    const id = window.setInterval(sendPing, 1500);
+    return () => window.clearInterval(id);
+  }, [duelRoomCode, p2pStatus]);
+
+  // Subscribe to Firestore Quick Chat & Rematch signaling fallback
+  useEffect(() => {
+    if (!duelRoomCode || !duelGuestUid) return;
+    const unsubChat = subscribeQuickChatFallback(duelRoomCode, (pkt) => {
+      if (pkt.senderUid && pkt.senderUid === authUserRef.current?.uid) return;
+      if (pkt.nonce <= lastQuickChatNonceRef.current) return;
+      lastQuickChatNonceRef.current = pkt.nonce;
+      if (pkt.kind === 'rematch' && onlineRoleRef.current === 'host') {
+        setRematchRequestedFromGuest(true);
+        pushChatToast(
+          pkt.senderName,
+          pkt.text || 'Wants an instant rematch!',
+          pkt.nonce,
+          'rematch'
+        );
+      } else {
+        pushChatToast(
+          pkt.senderName,
+          pkt.text,
+          pkt.nonce,
+          pkt.kind === 'reaction' ? 'reaction' : 'chat'
+        );
+      }
+    });
+    return () => {
+      unsubChat();
+    };
+  }, [duelRoomCode, duelGuestUid, pushChatToast]);
+
+  // Cleanup active room gracefully on unmount
+  useEffect(() => {
+    return () => {
+      cleanupPeerConnection();
+      if (chatToastTimerRef.current !== null) {
+        window.clearTimeout(chatToastTimerRef.current);
+      }
+    };
+  }, [cleanupPeerConnection]);
+
+  const launchMatch = useCallback(
+    (p1IdxOverride?: number, p2IdxOverride?: number) => {
+      if (modeRef.current === '2p' && versusSubModeRef.current === 'online') {
+        const activeRoom = duelRoomRef.current;
+        const role = onlineRoleRef.current;
+        if (!activeRoom || !role) {
+          setRoomError('Create a room code or enter your friend’s code to play Online 2P.');
+          document.getElementById('sf-online-room-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        if (role === 'guest') {
+          setRoomNotice(`Connected to ${activeRoom.hostName} — waiting for Host to start the fight!`);
+          document.getElementById('sf-online-room-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        if (!activeRoom.guestUid) {
+          setRoomError(`Waiting for your friend to enter code ${activeRoom.roomCode}.`);
+          document.getElementById('sf-online-room-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        const nextNonce = (activeRoom.matchNonce || 0) + 1;
+        lastHandledMatchNonceRef.current = nextNonce;
+        lastFallbackMatchOverSentRef.current = false;
+        hostStateSeqRef.current = 0;
+        void updateHostDuelRoom(activeRoom.roomCode, {
+          status: 'playing',
+          matchNonce: nextNonce,
+          hostFighter: FIGHTERS[p1IdxOverride ?? p1Choice].name,
+          arena: (ARENAS.find((a) => a.id === arenaRef.current) || ARENAS[0]).name,
+        }).catch(() => {});
+      }
+
+      p1WinsRef.current = 0;
+      p2WinsRef.current = 0;
+      p1ScoreRef.current = 0;
+      p2ScoreRef.current = 0;
+      p1MaxComboRef.current = 0;
+      p2MaxComboRef.current = 0;
+      p1PerfectRef.current = 0;
+      p2PerfectRef.current = 0;
+      setScoreSubmitted(false);
+      setSavedRank(null);
+      setSavedEntryId(null);
+      setGlobalPublishStatus('idle');
+      setGlobalPublishMsg('');
+      setConfirmClearBoard(false);
+      setShowControlsModal(false);
+      setShowLeaderboardModal(false);
+      setListeningTarget(null);
+      setRematchRequestedFromGuest(false);
+      setGuestRematchSent(false);
+      setShowStageQuickChat(false);
+      void enterFullscreen(true);
+      startRound(1, false, p1IdxOverride, p2IdxOverride);
+    },
+    [enterFullscreen, p1Choice, startRound]
+  );
+
   const startMatch = useCallback(() => {
-    p1WinsRef.current = 0;
-    p2WinsRef.current = 0;
-    p1ScoreRef.current = 0;
-    p2ScoreRef.current = 0;
-    p1MaxComboRef.current = 0;
-    p2MaxComboRef.current = 0;
-    p1PerfectRef.current = 0;
-    p2PerfectRef.current = 0;
-    setScoreSubmitted(false);
-    setSavedRank(null);
-    setSavedEntryId(null);
-    setGlobalPublishStatus('idle');
-    setGlobalPublishMsg('');
-    setConfirmClearBoard(false);
-    setShowControlsModal(false);
-    setShowLeaderboardModal(false);
-    setListeningTarget(null);
-    void enterFullscreen(true);
-    startRound(1, false);
-  }, [enterFullscreen, startRound]);
+    launchMatch();
+  }, [launchMatch]);
+
+  const swapSidesAndRematch = useCallback(() => {
+    const nextP1 = p2Choice;
+    const nextP2 = p1Choice;
+    setP1Choice(nextP1);
+    setP2Choice(nextP2);
+    launchMatch(nextP1, nextP2);
+  }, [launchMatch, p1Choice, p2Choice]);
+
+  const returnHostToLobby = useCallback(() => {
+    const activeRoom = duelRoomRef.current;
+    if (
+      modeRef.current === '2p' &&
+      versusSubModeRef.current === 'online' &&
+      onlineRoleRef.current === 'host' &&
+      activeRoom
+    ) {
+      void updateHostDuelRoom(activeRoom.roomCode, {
+        status: activeRoom.guestUid ? 'ready' : 'waiting',
+      }).catch(() => {});
+    }
+    setRematchRequestedFromGuest(false);
+    setGuestRematchSent(false);
+    setShowStageQuickChat(false);
+    stopVictorySong();
+    matchStateRef.current = 'TITLE_MENU';
+    setMatchState('TITLE_MENU');
+  }, [stopVictorySong]);
 
   const togglePause = useCallback(() => {
+    if (
+      modeRef.current === '2p' &&
+      versusSubModeRef.current === 'online' &&
+      onlineRoleRef.current === 'guest'
+    ) {
+      return;
+    }
     if (matchStateRef.current === 'FIGHTING') {
       matchStateRef.current = 'PAUSED';
       setMatchState('PAUSED');
@@ -2090,7 +3220,9 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       const winner = hud.matchWinner;
       if (!winner) return;
 
-      const isP2Submitting = mode === '2p' && winner === 'P2';
+      const isP2Submitting =
+        mode === '2p' &&
+        (versusSubMode === 'online' ? onlineRole === 'guest' : winner === 'P2');
       const sanitizedName = winnerNameInput
         .replace(/[^a-zA-Z0-9 _\-.]/g, '')
         .trim()
@@ -2107,7 +3239,12 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       const arenaPreset = ARENAS.find((a) => a.id === arenaRef.current) || ARENAS[0];
       const diffLabel =
         difficulty === 'master' ? 'Master' : difficulty === 'rookie' ? 'Rookie' : 'Fighter';
-      const modeLabel = mode === 'cpu' ? `vs CPU (${diffLabel})` : `2P (${isP2Submitting ? 'P2' : 'P1'})`;
+      const modeLabel =
+        mode === 'cpu'
+          ? `vs CPU (${diffLabel})`
+          : versusSubMode === 'online'
+          ? `2P Online (${isP2Submitting ? 'P2' : 'P1'})`
+          : `2P (${isP2Submitting ? 'P2' : 'P1'})`;
       const roundsRecord = isP2Submitting
         ? `${hud.p2Wins}-${hud.p1Wins}`
         : `${hud.p1Wins}-${hud.p2Wins}`;
@@ -2182,9 +3319,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       hud.winnerScore,
       isPublishingGlobal,
       mode,
+      onlineRole,
       publishEntryToGlobal,
       savedEntryId,
       scoreSubmitted,
+      versusSubMode,
       winnerNameInput,
     ]
   );
@@ -2732,6 +3871,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         if (jump && fighter.y >= GROUND_Y) {
           fighter.vy = -fighter.preset.jumpPower;
           fighter.action = 'jump';
+          playSfx('jump');
           spawnSparks(fighter.x, GROUND_Y, fighter.preset.accent, 6, 2.8);
         }
       }
@@ -4667,10 +5807,289 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
       ctx.restore();
     };
 
+    const toFighterSnapshot = (f: FighterRuntime): FighterSyncSnapshot => ({
+      x: f.x,
+      y: f.y,
+      vx: f.vx,
+      vy: f.vy,
+      facing: f.facing,
+      hp: f.hp,
+      displayHp: f.displayHp,
+      energy: f.energy,
+      action: f.action,
+      actionTimer: f.actionTimer,
+      actionDuration: f.actionDuration,
+      comboCount: f.comboCount,
+      isBlocking: f.isBlocking,
+    });
+
+    const applySnapshotToFighter = (target: FighterRuntime, snap: FighterSyncSnapshot) => {
+      const prevHp = target.hp;
+      target.x = snap.x;
+      target.y = snap.y;
+      target.vx = snap.vx;
+      target.vy = snap.vy;
+      target.facing = snap.facing;
+      target.hp = snap.hp;
+      target.displayHp = snap.displayHp;
+      target.energy = snap.energy;
+      target.action = snap.action as FighterAction;
+      target.actionTimer = snap.actionTimer;
+      target.actionDuration = snap.actionDuration;
+      target.comboCount = snap.comboCount;
+      target.isBlocking = snap.isBlocking;
+      target.animTick += 1;
+      if (snap.hp < prevHp) {
+        spawnSparks(snap.x, snap.y - 64, '#f59e0b', 10, 5);
+      }
+    };
+
     const tick = (timestamp: number) => {
       frameCount += 1;
 
       if (superFlashRef.current > 0) superFlashRef.current -= 1;
+
+      const isOnlineDuel =
+        modeRef.current === '2p' &&
+        versusSubModeRef.current === 'online' &&
+        Boolean(duelRoomRef.current?.roomCode);
+      const isOnlineGuest = isOnlineDuel && onlineRoleRef.current === 'guest';
+      const isOnlineHost = isOnlineDuel && onlineRoleRef.current === 'host';
+
+      // ONLINE GUEST BRANCH: Stream local P2 controls to Host & render authoritative Host snapshots
+      if (isOnlineGuest && matchStateRef.current !== 'TITLE_MENU') {
+        const p1Keys = keyBindingsRef.current.p1;
+        const p2Keys = keyBindingsRef.current.p2;
+        const gLeft =
+          Boolean(keysRef.current[p1Keys.left]) ||
+          Boolean(keysRef.current[p2Keys.left]) ||
+          Boolean(keysRef.current['ArrowLeft']) ||
+          Boolean(touchKeysRef.current['touch_p2_left']) ||
+          Boolean(touchKeysRef.current['touch_p1_left']);
+        const gRight =
+          Boolean(keysRef.current[p1Keys.right]) ||
+          Boolean(keysRef.current[p2Keys.right]) ||
+          Boolean(keysRef.current['ArrowRight']) ||
+          Boolean(touchKeysRef.current['touch_p2_right']) ||
+          Boolean(touchKeysRef.current['touch_p1_right']);
+        const gJump =
+          Boolean(keysRef.current[p1Keys.jump]) ||
+          Boolean(keysRef.current[p2Keys.jump]) ||
+          Boolean(keysRef.current['ArrowUp']) ||
+          Boolean(touchKeysRef.current['touch_p2_jump']) ||
+          Boolean(touchKeysRef.current['touch_p1_jump']);
+        const gCrouch =
+          Boolean(keysRef.current[p1Keys.crouch]) ||
+          Boolean(keysRef.current[p2Keys.crouch]) ||
+          Boolean(keysRef.current['ArrowDown']) ||
+          Boolean(touchKeysRef.current['touch_p2_crouch']) ||
+          Boolean(touchKeysRef.current['touch_p1_crouch']);
+        const gGuard =
+          Boolean(keysRef.current[p1Keys.guard]) ||
+          Boolean(keysRef.current[p2Keys.guard]) ||
+          Boolean(touchKeysRef.current['touch_p2_guard']) ||
+          Boolean(touchKeysRef.current['touch_p1_guard']);
+
+        const punchDown = Boolean(keysRef.current[p1Keys.punch] || keysRef.current[p2Keys.punch]);
+        const kickDown = Boolean(keysRef.current[p1Keys.kick] || keysRef.current[p2Keys.kick]);
+        const specialDown = Boolean(keysRef.current[p1Keys.special] || keysRef.current[p2Keys.special]);
+        const superDown = Boolean(keysRef.current[p1Keys.super] || keysRef.current[p2Keys.super]);
+
+        const prevAtk = prevGuestAttackKeysRef.current;
+        if (matchStateRef.current === 'FIGHTING') {
+          if (superDown && !prevAtk.super) {
+            localGuestAttackSeqRef.current += 1;
+            localGuestAttackKindRef.current = 'super';
+          } else if (specialDown && !prevAtk.special) {
+            localGuestAttackSeqRef.current += 1;
+            localGuestAttackKindRef.current = 'special';
+          } else if (kickDown && !prevAtk.kick) {
+            localGuestAttackSeqRef.current += 1;
+            localGuestAttackKindRef.current = 'kick';
+          } else if (punchDown && !prevAtk.punch) {
+            localGuestAttackSeqRef.current += 1;
+            localGuestAttackKindRef.current = 'punch';
+          }
+        }
+        prevGuestAttackKeysRef.current = {
+          punch: punchDown,
+          kick: kickDown,
+          special: specialDown,
+          super: superDown,
+        };
+
+        localGuestSeqRef.current += 1;
+        const guestPkt: GuestInputPacket = {
+          left: gLeft,
+          right: gRight,
+          jump: gJump,
+          crouch: gCrouch,
+          guard: gGuard,
+          attackKind: localGuestAttackKindRef.current,
+          attackSeq: localGuestAttackSeqRef.current,
+          seq: localGuestSeqRef.current,
+        };
+
+        const dc = dcRef.current;
+        if (dc && dc.readyState === 'open') {
+          if (matchStateRef.current === 'FIGHTING' || frameCount % 6 === 0) {
+            try {
+              dc.send(JSON.stringify(guestPkt));
+            } catch {
+              // ignore transient DataChannel drop
+            }
+          }
+        } else if (
+          p2pStatusRef.current === 'cloud' &&
+          matchStateRef.current === 'FIGHTING' &&
+          duelRoomRef.current &&
+          authUserRef.current
+        ) {
+          const sig = `${gLeft ? 1 : 0}${gRight ? 1 : 0}${gJump ? 1 : 0}${gCrouch ? 1 : 0}${
+            gGuard ? 1 : 0
+          }:${guestPkt.attackSeq}`;
+          const nowMs = performance.now();
+          if (
+            sig !== lastFallbackInputSigRef.current ||
+            nowMs - lastFallbackInputMsRef.current >= 90
+          ) {
+            if (nowMs - lastFallbackInputMsRef.current >= 70) {
+              lastFallbackInputSigRef.current = sig;
+              lastFallbackInputMsRef.current = nowMs;
+              void writeGuestInputFallback(
+                duelRoomRef.current.roomCode,
+                authUserRef.current.uid,
+                guestPkt
+              ).catch(() => {});
+            }
+          }
+        }
+
+        const hostPkt = remoteHostStateRef.current;
+        if (hostPkt && hostPkt.seq > lastAppliedHostSeqRef.current) {
+          lastAppliedHostSeqRef.current = hostPkt.seq;
+          applySnapshotToFighter(p1Ref.current, hostPkt.p1);
+          applySnapshotToFighter(p2Ref.current, hostPkt.p2);
+          timerRef.current = hostPkt.timer;
+          roundRef.current = hostPkt.round;
+          p1WinsRef.current = hostPkt.p1Wins;
+          p2WinsRef.current = hostPkt.p2Wins;
+          p1ScoreRef.current = hostPkt.p1Score;
+          p2ScoreRef.current = hostPkt.p2Score;
+          if (hostPkt.p1.comboCount > p1MaxComboRef.current) {
+            p1MaxComboRef.current = hostPkt.p1.comboCount;
+          }
+          if (hostPkt.p2.comboCount > p2MaxComboRef.current) {
+            p2MaxComboRef.current = hostPkt.p2.comboCount;
+          }
+
+          if (hostPkt.projectiles) {
+            projectilesRef.current = hostPkt.projectiles.map((pr) => ({
+              owner: pr.owner,
+              x: pr.x,
+              y: pr.y,
+              vx: pr.vx,
+              radius: pr.radius,
+              damage: pr.damage,
+              color: pr.color,
+              glow: pr.glow,
+              style: pr.style as ProjectileStyle,
+              isSuper: pr.isSuper,
+              life: pr.life,
+            }));
+          } else if (hostPkt.matchState === 'ROUND_OVER' || hostPkt.matchState === 'MATCH_OVER') {
+            projectilesRef.current = [];
+          }
+
+          if (hostPkt.sfxSeq > lastPlayedGuestSfxSeqRef.current && hostPkt.sfxType) {
+            lastPlayedGuestSfxSeqRef.current = hostPkt.sfxSeq;
+            playSfx(
+              hostPkt.sfxType as
+                | 'punch'
+                | 'kick'
+                | 'hit'
+                | 'heavyHit'
+                | 'block'
+                | 'special'
+                | 'super'
+                | 'ko'
+                | 'bell'
+                | 'jump'
+            );
+          }
+
+          const nextState = hostPkt.matchState as MatchState;
+          if (nextState && nextState !== matchStateRef.current) {
+            if (nextState === 'MATCH_OVER') {
+              setScoreSubmitted(false);
+              setSavedRank(null);
+              setSavedEntryId(null);
+            }
+            matchStateRef.current = nextState;
+            setMatchState(nextState);
+          }
+
+          syncHud({
+            bannerText: hostPkt.bannerText,
+            bannerSub: hostPkt.bannerSub,
+            matchWinner: hostPkt.matchWinner,
+            ...(nextState === 'MATCH_OVER'
+              ? {
+                  winnerScore:
+                    hostPkt.matchWinner === 'P2' ? hostPkt.p2Score : hostPkt.p1Score,
+                  winnerMaxCombo:
+                    hostPkt.matchWinner === 'P2' ? p2MaxComboRef.current : p1MaxComboRef.current,
+                  winnerPerfectRounds: 0,
+                }
+              : {}),
+          });
+        } else {
+          p1Ref.current.animTick += 1;
+          p2Ref.current.animTick += 1;
+        }
+
+        comboWavesRef.current = comboWavesRef.current.filter((w) => {
+          w.life -= 1;
+          return w.life > 0;
+        });
+        sparksRef.current = sparksRef.current.filter((s) => {
+          s.x += s.vx;
+          s.y += s.vy;
+          s.vy += 0.22;
+          s.life -= 1;
+          return s.life > 0;
+        });
+        calloutsRef.current = calloutsRef.current.filter((c) => {
+          c.y -= 0.7;
+          c.life -= 1;
+          return c.life > 0;
+        });
+
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 3);
+          const cssScale =
+            rect.width > 0 ? Math.max(rect.width / STAGE_W, rect.height / STAGE_H) : 1;
+          const renderScale = Math.min(4, Math.max(2, dpr * Math.max(1, cssScale)));
+          const targetW = Math.round(STAGE_W * renderScale);
+          const targetH = Math.round(STAGE_H * renderScale);
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.setTransform(targetW / STAGE_W, 0, 0, targetH / STAGE_H, 0, 0);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            renderArena(ctx);
+          }
+        }
+
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
 
       if (matchStateRef.current === 'ROUND_INTRO') {
         phaseTimerRef.current -= 1;
@@ -4735,22 +6154,23 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           // P1 Controls: Customized keyboard bindings + dedicated mobile/tablet touch inputs
           const p1Keys = keyBindingsRef.current.p1;
           const p1BoundSet = new Set(Object.values(p1Keys));
+          const allowArrowP1Fallback = modeRef.current === 'cpu' || isOnlineHost;
           const p1Left =
             Boolean(keysRef.current[p1Keys.left]) ||
             Boolean(touchKeysRef.current['touch_p1_left']) ||
-            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowLeft') && Boolean(keysRef.current['ArrowLeft']));
+            (allowArrowP1Fallback && !p1BoundSet.has('ArrowLeft') && Boolean(keysRef.current['ArrowLeft']));
           const p1Right =
             Boolean(keysRef.current[p1Keys.right]) ||
             Boolean(touchKeysRef.current['touch_p1_right']) ||
-            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowRight') && Boolean(keysRef.current['ArrowRight']));
+            (allowArrowP1Fallback && !p1BoundSet.has('ArrowRight') && Boolean(keysRef.current['ArrowRight']));
           const p1Jump =
             Boolean(keysRef.current[p1Keys.jump]) ||
             Boolean(touchKeysRef.current['touch_p1_jump']) ||
-            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowUp') && Boolean(keysRef.current['ArrowUp']));
+            (allowArrowP1Fallback && !p1BoundSet.has('ArrowUp') && Boolean(keysRef.current['ArrowUp']));
           const p1Crouch =
             Boolean(keysRef.current[p1Keys.crouch]) ||
             Boolean(touchKeysRef.current['touch_p1_crouch']) ||
-            (modeRef.current === 'cpu' && !p1BoundSet.has('ArrowDown') && Boolean(keysRef.current['ArrowDown']));
+            (allowArrowP1Fallback && !p1BoundSet.has('ArrowDown') && Boolean(keysRef.current['ArrowDown']));
           const p1Guard =
             Boolean(keysRef.current[p1Keys.guard]) || Boolean(touchKeysRef.current['touch_p1_guard']);
 
@@ -4778,7 +6198,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             1
           );
 
-          // P2 Controls: Either CPU AI or Local 2P (customized P2 bindings + tablet P2 touch)
+          // P2 Controls: CPU AI, Online Friend (Remote Guest Input), or Local 2P
           if (modeRef.current === 'cpu') {
             const aiMove = runCpuAi(p2Ref.current, p1Ref.current);
             updateFighterPhysics(
@@ -4789,6 +6209,22 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               aiMove.jump,
               aiMove.crouch,
               aiMove.guard,
+              2
+            );
+          } else if (isOnlineHost) {
+            const remoteIn = remoteGuestInputRef.current;
+            if (remoteIn.attackSeq > lastConsumedGuestAttackSeqRef.current && remoteIn.attackKind) {
+              lastConsumedGuestAttackSeqRef.current = remoteIn.attackSeq;
+              triggerAttack(p2Ref.current, 2, remoteIn.attackKind);
+            }
+            updateFighterPhysics(
+              p2Ref.current,
+              p1Ref.current,
+              remoteIn.left,
+              remoteIn.right,
+              remoteIn.jump,
+              remoteIn.crouch,
+              remoteIn.guard,
               2
             );
           } else {
@@ -4897,6 +6333,105 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
         p2Ref.current.preset = FIGHTERS[p2Choice];
         p1Ref.current.animTick += 1;
         p2Ref.current.animTick += 1;
+      }
+
+      // ONLINE HOST BROADCAST: Stream authoritative snapshots to Guest via WebRTC or Cloud Fallback
+      if (isOnlineHost && matchStateRef.current !== 'TITLE_MENU' && duelRoomRef.current) {
+        const dc = dcRef.current;
+        const dcOpen = Boolean(dc && dc.readyState === 'open');
+        const stateChanged = matchStateRef.current !== lastBroadcastMatchStateRef.current;
+        const nowMs = performance.now();
+        const shouldSendCloud =
+          !dcOpen &&
+          p2pStatusRef.current === 'cloud' &&
+          Boolean(authUserRef.current) &&
+          (matchStateRef.current === 'MATCH_OVER'
+            ? !lastFallbackMatchOverSentRef.current
+            : stateChanged || nowMs - lastFallbackWriteMsRef.current >= 120);
+        const shouldSendP2P = dcOpen && (frameCount % 2 === 0 || stateChanged);
+
+        if (shouldSendP2P || shouldSendCloud) {
+          hostStateSeqRef.current += 1;
+          lastBroadcastMatchStateRef.current = matchStateRef.current;
+
+          const curBannerText =
+            matchStateRef.current === 'ROUND_INTRO'
+              ? phaseTimerRef.current <= 25
+                ? 'FIGHT!'
+                : `ROUND ${roundRef.current}`
+              : matchStateRef.current === 'MATCH_OVER'
+              ? p1WinsRef.current > p2WinsRef.current
+                ? `${p1Ref.current.preset.name} WINS!`
+                : p2WinsRef.current > p1WinsRef.current
+                ? `${p2Ref.current.preset.name} WINS!`
+                : 'DOUBLE K.O.'
+              : '';
+          const curBannerSub =
+            matchStateRef.current === 'ROUND_INTRO' && phaseTimerRef.current > 25 ? 'GET READY' : '';
+          const curWinner: '' | 'P1' | 'P2' | 'DRAW' =
+            matchStateRef.current === 'MATCH_OVER'
+              ? p1WinsRef.current > p2WinsRef.current
+                ? 'P1'
+                : p2WinsRef.current > p1WinsRef.current
+                ? 'P2'
+                : 'DRAW'
+              : '';
+
+          const hostPkt: HostStatePacket = {
+            matchState: matchStateRef.current,
+            round: roundRef.current,
+            timer: timerRef.current,
+            p1Wins: p1WinsRef.current,
+            p2Wins: p2WinsRef.current,
+            p1Score: p1ScoreRef.current,
+            p2Score: p2ScoreRef.current,
+            bannerText: curBannerText,
+            bannerSub: curBannerSub,
+            matchWinner: curWinner,
+            sfxSeq: hostSfxSeqRef.current,
+            sfxType: hostSfxTypeRef.current,
+            seq: hostStateSeqRef.current,
+            p1: toFighterSnapshot(p1Ref.current),
+            p2: toFighterSnapshot(p2Ref.current),
+            ...(dcOpen
+              ? {
+                  projectiles: projectilesRef.current.map(
+                    (pr): ProjectileSyncSnapshot => ({
+                      owner: pr.owner,
+                      x: pr.x,
+                      y: pr.y,
+                      vx: pr.vx,
+                      radius: pr.radius,
+                      damage: pr.damage,
+                      color: pr.color,
+                      glow: pr.glow,
+                      style: pr.style,
+                      isSuper: pr.isSuper,
+                      life: pr.life,
+                    })
+                  ),
+                }
+              : {}),
+          };
+
+          if (shouldSendP2P && dc) {
+            try {
+              dc.send(JSON.stringify(hostPkt));
+            } catch {
+              // ignore transient DataChannel drop
+            }
+          } else if (shouldSendCloud && authUserRef.current) {
+            lastFallbackWriteMsRef.current = nowMs;
+            if (matchStateRef.current === 'MATCH_OVER') {
+              lastFallbackMatchOverSentRef.current = true;
+            }
+            void writeHostStateFallback(
+              duelRoomRef.current.roomCode,
+              authUserRef.current.uid,
+              hostPkt
+            ).catch(() => {});
+          }
+        }
       }
 
       // Update Sparks, Combo Shockwaves & Callouts
@@ -5062,6 +6597,40 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   const fireTouchAttack = useCallback(
     (player: 1 | 2, kind: 'punch' | 'kick' | 'special' | 'super') => {
       if (matchStateRef.current !== 'FIGHTING') return;
+      if (
+        modeRef.current === '2p' &&
+        versusSubModeRef.current === 'online' &&
+        onlineRoleRef.current === 'guest'
+      ) {
+        localGuestAttackSeqRef.current += 1;
+        localGuestAttackKindRef.current = kind;
+        localGuestSeqRef.current += 1;
+        const pkt: GuestInputPacket = {
+          left: Boolean(touchKeysRef.current['touch_p2_left'] || touchKeysRef.current['touch_p1_left']),
+          right: Boolean(touchKeysRef.current['touch_p2_right'] || touchKeysRef.current['touch_p1_right']),
+          jump: Boolean(touchKeysRef.current['touch_p2_jump'] || touchKeysRef.current['touch_p1_jump']),
+          crouch: Boolean(touchKeysRef.current['touch_p2_crouch'] || touchKeysRef.current['touch_p1_crouch']),
+          guard: Boolean(touchKeysRef.current['touch_p2_guard'] || touchKeysRef.current['touch_p1_guard']),
+          attackKind: kind,
+          attackSeq: localGuestAttackSeqRef.current,
+          seq: localGuestSeqRef.current,
+        };
+        if (dcRef.current && dcRef.current.readyState === 'open') {
+          try {
+            dcRef.current.send(JSON.stringify(pkt));
+          } catch {
+            // ignore
+          }
+        } else if (duelRoomRef.current && authUserRef.current) {
+          void writeGuestInputFallback(
+            duelRoomRef.current.roomCode,
+            authUserRef.current.uid,
+            pkt
+          ).catch(() => {});
+        }
+        triggerHaptic(kind === 'super' ? 24 : kind === 'kick' || kind === 'special' ? 16 : 10);
+        return;
+      }
       const fighter = player === 1 ? p1Ref.current : p2Ref.current;
       triggerAttack(fighter, player, kind);
       triggerHaptic(kind === 'super' ? 24 : kind === 'kick' || kind === 'special' ? 16 : 10);
@@ -5103,6 +6672,365 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
   };
 
   const isInlineTitle = !isFullscreen && matchState === 'TITLE_MENU';
+  const isOnline2P = mode === '2p' && versusSubMode === 'online';
+  const isOnlineGuestClient = isOnline2P && onlineRole === 'guest' && Boolean(duelRoom);
+  const myTouchPlayer: 1 | 2 = isOnlineGuestClient ? 2 : 1;
+  const myTouchEnergy = myTouchPlayer === 2 ? hud.p2Energy : hud.p1Energy;
+  const useSingleTouchPad = mode === 'cpu' || isOnline2P;
+
+  const renderOnlineRoomPanel = (compact = false) => {
+    if (mode !== '2p') return null;
+    return (
+      <div
+        id={compact ? 'sf-online-room-panel-fs' : 'sf-online-room-panel'}
+        className={`rounded-2xl bg-[#181920]/95 border border-[#2b2d3b] text-left ${
+          compact ? 'p-3 space-y-2.5' : 'p-4 sm:p-5 space-y-3.5'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Radio className="w-4 h-4 text-[#f45577] shrink-0" />
+            <span className="text-xs sm:text-sm font-extrabold text-white">
+              2P Versus Matchmaking
+            </span>
+          </div>
+
+          <div className="inline-flex bg-[#121318] p-0.5 rounded-xl border border-[#272834] text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setVersusSubMode('online')}
+              className={`px-3 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                versusSubMode === 'online'
+                  ? 'bg-[#f45577] text-white'
+                  : 'text-[#8a8b99] hover:text-white'
+              }`}
+            >
+              Online Room Code
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setVersusSubMode('local');
+                if (duelRoom) {
+                  void handleLeaveDuelRoom();
+                }
+              }}
+              className={`px-3 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                versusSubMode === 'local'
+                  ? 'bg-[#2a2c38] text-white'
+                  : 'text-[#8a8b99] hover:text-white'
+              }`}
+            >
+              Same Device
+            </button>
+          </div>
+        </div>
+
+        {versusSubMode === 'local' ? (
+          <p className="text-xs text-[#9b9ca6]">
+            Local 2-Player mode active — both fighters play together on this same keyboard or tablet.
+          </p>
+        ) : !duelRoom ? (
+          <div className="space-y-3">
+            <div className={`grid grid-cols-1 ${compact ? 'sm:grid-cols-2' : 'md:grid-cols-2'} gap-3`}>
+              {/* Host / Create Code */}
+              <div className="p-3 rounded-xl bg-[#13141a] border border-[#262734] flex flex-col justify-between gap-2.5">
+                <div className="space-y-1">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <UserPlus className="w-3.5 h-3.5 text-[#f45577]" />
+                    <span>Create Room Code</span>
+                  </div>
+                  <p className="text-[11px] text-[#8a8b99]">
+                    Generate a 6-character code &amp; send it to your friend to join your 1v1 arena.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  id={compact ? 'sf-create-room-fs-btn' : 'sf-create-room-btn'}
+                  onClick={() => void handleCreateDuelRoom()}
+                  disabled={roomBusy}
+                  className="min-h-[38px] px-4 py-2 rounded-xl bg-[#f45577] hover:bg-[#ff6687] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>
+                    {roomBusy
+                      ? 'Creating...'
+                      : authUser
+                      ? 'Create Code'
+                      : 'Sign In & Create Code'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Join Friend's Code */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleJoinDuelRoom();
+                }}
+                className="p-3 rounded-xl bg-[#13141a] border border-[#262734] flex flex-col justify-between gap-2.5"
+              >
+                <div className="space-y-1">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Wifi className="w-3.5 h-3.5 text-[#7c4dff]" />
+                    <span>Join with Friend&apos;s Code</span>
+                  </div>
+                  <p className="text-[11px] text-[#8a8b99]">
+                    Enter the 6-character code your friend shared with you.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id={compact ? 'sf-join-code-fs-input' : 'sf-join-code-input'}
+                    type="text"
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(normalizeRoomCode(e.target.value))}
+                    maxLength={6}
+                    placeholder="ABC123"
+                    aria-label="Enter 6-character room code"
+                    className="sf-dark-input flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1b1c24] border border-[#323446] text-white placeholder-zinc-600 font-mono font-extrabold tracking-[0.22em] text-center uppercase text-sm focus:outline-none focus:border-[#7c4dff]"
+                  />
+                  <button
+                    type="submit"
+                    id={compact ? 'sf-join-room-fs-btn' : 'sf-join-room-btn'}
+                    disabled={roomBusy || joinCodeInput.length !== 6}
+                    className="min-h-[38px] px-4 py-2 rounded-xl bg-[#7c4dff] hover:bg-[#8d64ff] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <span>{roomBusy ? 'Joining...' : 'Join'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {/* Active Room Code + Quick-Copy Clipboard Button & Ping Indicator */}
+            <div className="p-3 rounded-xl bg-[#13141a] border border-[#2d2f3f] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#8a8b99]">
+                    Room Code
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span
+                      id={compact ? 'sf-room-code-fs' : 'sf-room-code'}
+                      className="text-xl sm:text-2xl font-black font-mono tracking-[0.24em] text-white leading-tight select-all"
+                    >
+                      {duelRoom.roomCode}
+                    </span>
+                    <button
+                      type="button"
+                      id={compact ? 'sf-room-code-copy-fs-btn' : 'sf-room-code-copy-btn'}
+                      onClick={() => void handleCopyRoomCode()}
+                      title={codeCopied === 'code' ? 'Room code copied!' : 'Quick copy room code'}
+                      aria-label={codeCopied === 'code' ? 'Room code copied' : 'Quick copy room code'}
+                      className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                        codeCopied === 'code'
+                          ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.28)]'
+                          : 'bg-[#222430] hover:bg-[#2e3142] border-[#3a3d52] text-white'
+                      }`}
+                    >
+                      {codeCopied === 'code' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-[#f45577]" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold border tabular-nums ${
+                    !duelRoom.guestUid
+                      ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                      : p2pStatus === 'p2p'
+                      ? pingMs !== null && pingMs >= 120
+                        ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                        : pingMs !== null && pingMs >= 60
+                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                        : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      !duelRoom.guestUid
+                        ? 'bg-amber-400 animate-pulse'
+                        : p2pStatus === 'p2p'
+                        ? pingMs !== null && pingMs >= 120
+                          ? 'bg-rose-400'
+                          : pingMs !== null && pingMs >= 60
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400 animate-pulse'
+                        : 'bg-sky-400'
+                    }`}
+                  />
+                  <Wifi className="w-3 h-3" />
+                  <span>
+                    {!duelRoom.guestUid
+                      ? 'Waiting for Friend'
+                      : p2pStatus === 'p2p'
+                      ? `P2P Live · ${pingMs !== null ? `${pingMs}ms` : '--ms'}`
+                      : p2pStatus === 'cloud'
+                      ? 'Cloud Relay'
+                      : 'Connecting...'}
+                  </span>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyInviteLink()}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#222430] hover:bg-[#2c2f3f] border border-[#35384a] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  {codeCopied === 'link' ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-300">Link Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>Copy Invite Link</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleLeaveDuelRoom()}
+                  className="min-h-[34px] px-3 py-1 rounded-lg bg-[#26181e] hover:bg-[#381f29] border border-[#f45577]/35 text-[#ff8aa3] text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  {onlineRole === 'host' ? 'Close Room' : 'Leave'}
+                </button>
+              </div>
+            </div>
+
+            {/* Connected Fighters Strip & Launch Action */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-[#13141a] border border-[#f45577]/45 text-white font-semibold">
+                  P1 Host: {duelRoom.hostName} ({p1Preset.name})
+                  {onlineRole === 'host' ? ' · You' : ''}
+                </span>
+                <span className="text-[#7c7e8c] font-bold">vs</span>
+                <span
+                  className={`px-2.5 py-1 rounded-lg bg-[#13141a] border font-semibold ${
+                    duelRoom.guestUid
+                      ? 'border-[#7c4dff]/55 text-white'
+                      : 'border-[#272834] text-[#8a8b99]'
+                  }`}
+                >
+                  {duelRoom.guestUid
+                    ? `P2: ${duelRoom.guestName} (${p2Preset.name})${
+                        onlineRole === 'guest' ? ' · You' : ''
+                      }`
+                    : 'P2: Waiting for friend to join...'}
+                </span>
+              </div>
+
+              {onlineRole === 'host' ? (
+                <button
+                  type="button"
+                  onClick={startMatch}
+                  disabled={!duelRoom.guestUid}
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <Swords className="w-3.5 h-3.5 text-[#f45577]" />
+                  <span>{duelRoom.guestUid ? 'Start Online Fight' : 'Waiting for Friend...'}</span>
+                </button>
+              ) : (
+                <span className="px-3 py-1.5 rounded-xl bg-[#1d192b] border border-[#7c4dff]/45 text-[#c4b5fd] text-[11px] font-bold">
+                  Ready · Host starts the fight
+                </span>
+              )}
+            </div>
+
+            {/* Instant Quick Chat Presets & Emoji Reactions when Connected */}
+            {duelRoom.guestUid && (
+              <div className="p-2.5 rounded-xl bg-[#121318] border border-[#252736] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <MessageCircle className="w-3.5 h-3.5 text-[#7c4dff]" />
+                    <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#9b9ca6]">
+                      Quick Reactions &amp; Chat
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {QUICK_REACTIONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => void sendQuickChatOrReaction(emoji, 'reaction')}
+                        className="w-7 h-7 rounded-lg bg-[#1d1f2a] hover:bg-[#2a2d3e] hover:scale-110 border border-[#323549] text-sm inline-flex items-center justify-center transition-transform cursor-pointer"
+                        title={`Send reaction ${emoji}`}
+                        aria-label={`Send reaction ${emoji}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_CHAT_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => void sendQuickChatOrReaction(preset, 'chat')}
+                      className="px-2.5 py-1 rounded-lg bg-[#1b1d28] hover:bg-[#2a2d3e] border border-[#303347] text-[11px] font-semibold text-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void sendQuickChatOrReaction(quickChatInput, 'chat');
+                    }}
+                    className="flex items-center gap-1.5 flex-1 min-w-[160px]"
+                  >
+                    <input
+                      type="text"
+                      value={quickChatInput}
+                      onChange={(e) => setQuickChatInput(e.target.value.slice(0, 48))}
+                      maxLength={48}
+                      placeholder="Send message..."
+                      aria-label="Send quick chat message"
+                      className="sf-dark-input flex-1 min-w-0 min-h-[30px] px-2.5 py-1 rounded-lg bg-[#1a1b23] border border-[#303244] text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-[#7c4dff]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!quickChatInput.trim()}
+                      className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#7c4dff] hover:bg-[#8d64ff] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>Send</span>
+                    </button>
+                  </form>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {roomError && (
+          <div className="text-xs font-medium text-rose-300 bg-rose-950/40 border border-rose-500/35 rounded-xl px-3 py-2">
+            {roomError}
+          </div>
+        )}
+        {roomNotice && !roomError && (
+          <div className="text-xs font-medium text-emerald-300 bg-emerald-950/35 border border-emerald-500/30 rounded-xl px-3 py-2">
+            {roomNotice}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -5168,7 +7096,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               <div className="flex-1 min-w-0 space-y-1">
                 <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                    <span className="font-bold text-white truncate">P1 · {p1Preset.name}</span>
+                    <span className="font-bold text-white truncate">
+                      {isOnline2P && duelRoom
+                        ? `P1 · ${duelRoom.hostName} (${p1Preset.name})`
+                        : `P1 · ${p1Preset.name}`}
+                    </span>
                     <div className="flex items-center gap-1" aria-label={`Player 1 rounds won: ${hud.p1Wins}`}>
                       {[0, 1].map((orb) => (
                         <span
@@ -5219,9 +7151,38 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               </div>
             </div>
 
-            {/* Center Round Timer & Quick Actions (Including Prominent Pause Button) */}
+            {/* Center Round Timer, Live Ping Indicator & Quick Actions */}
             <div className="flex flex-col items-center px-1.5 sm:px-3 shrink-0">
-              <span className="text-[10px] font-mono text-zinc-400">R{hud.round}</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-mono text-zinc-400">R{hud.round}</span>
+                {isOnline2P && duelRoom?.guestUid && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-mono tabular-nums font-bold border ${
+                      p2pStatus === 'p2p'
+                        ? pingMs !== null && pingMs >= 120
+                          ? 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                          : pingMs !== null && pingMs >= 60
+                          ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                          : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                        : 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                    }`}
+                    title="Online 2P connection latency"
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        p2pStatus === 'p2p'
+                          ? pingMs !== null && pingMs >= 120
+                            ? 'bg-rose-400'
+                            : pingMs !== null && pingMs >= 60
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400'
+                          : 'bg-sky-400'
+                      }`}
+                    />
+                    <span>{p2pStatus === 'p2p' ? `${pingMs ?? '--'}ms` : 'RELAY'}</span>
+                  </span>
+                )}
+              </div>
               <span className="text-lg sm:text-2xl font-extrabold font-mono tabular-nums text-white leading-none">
                 {String(hud.timer).padStart(2, '0')}
               </span>
@@ -5239,15 +7200,21 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   type="button"
                   id="street-clash-pause-btn"
                   onClick={togglePause}
-                  disabled={matchState !== 'FIGHTING' && matchState !== 'PAUSED'}
+                  disabled={(matchState !== 'FIGHTING' && matchState !== 'PAUSED') || isOnlineGuestClient}
                   className={`px-2 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
                     matchState === 'PAUSED'
                       ? 'bg-[#f45577] text-white shadow-[0_0_14px_rgba(244,85,119,0.45)] cursor-pointer'
-                      : matchState === 'FIGHTING'
+                      : matchState === 'FIGHTING' && !isOnlineGuestClient
                       ? 'bg-[#262836] hover:bg-[#f45577] text-white border border-[#3a3d52] cursor-pointer'
                       : 'bg-[#1e202b]/70 text-zinc-500 border border-[#2a2c38] cursor-not-allowed opacity-60'
                   }`}
-                  title={matchState === 'PAUSED' ? 'Resume fight (P / Esc)' : 'Pause fight (P / Esc)'}
+                  title={
+                    isOnlineGuestClient
+                      ? 'Host controls Pause'
+                      : matchState === 'PAUSED'
+                      ? 'Resume fight (P / Esc)'
+                      : 'Pause fight (P / Esc)'
+                  }
                   aria-label={matchState === 'PAUSED' ? 'Resume fight' : 'Pause fight'}
                 >
                   {matchState === 'PAUSED' ? (
@@ -5360,7 +7327,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       ))}
                     </div>
                     <span className="font-bold text-white truncate">
-                      {mode === 'cpu' ? 'CPU' : 'P2'} · {p2Preset.name}
+                      {mode === 'cpu'
+                        ? `CPU · ${p2Preset.name}`
+                        : isOnline2P && duelRoom?.guestName
+                        ? `P2 · ${duelRoom.guestName} (${p2Preset.name})`
+                        : `P2 · ${p2Preset.name}`}
                     </span>
                   </div>
                 </div>
@@ -5413,27 +7384,90 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             className="w-full h-full object-contain block"
           />
 
-          {/* On-Stage Quick Pause Pill During Active Match */}
-          {(matchState === 'FIGHTING' || matchState === 'PAUSED') && (
-            <div className="pointer-events-none absolute inset-x-0 top-2.5 flex items-start justify-center z-20">
-              <button
-                type="button"
-                onClick={togglePause}
-                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#131316]/75 hover:bg-[#f45577] border border-white/20 text-white text-[11px] font-bold backdrop-blur-md transition-colors cursor-pointer shadow-lg"
-                title={matchState === 'PAUSED' ? 'Resume Fight' : 'Pause Fight'}
+          {/* Floating Quick Chat & Reaction Toast Overlay */}
+          {chatToast && (
+            <div className="pointer-events-none absolute inset-x-0 top-11 flex justify-center z-40 px-3">
+              <div
+                className={`animate-victory-popup inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.6)] border text-xs ${
+                  chatToast.kind === 'rematch'
+                    ? 'bg-amber-950/90 border-amber-400/65 text-amber-200'
+                    : 'bg-[#181924]/92 border-[#7c4dff]/65 text-white'
+                }`}
               >
-                {matchState === 'PAUSED' ? (
-                  <>
-                    <Play className="w-3 h-3 fill-current" />
-                    <span>Resume</span>
-                  </>
-                ) : (
-                  <>
-                    <Pause className="w-3 h-3" />
-                    <span>Pause</span>
-                  </>
+                <span className="font-bold text-[#c4b5fd]">{chatToast.sender}:</span>
+                <span className={chatToast.kind === 'reaction' ? 'text-base leading-none' : 'font-semibold'}>
+                  {chatToast.text}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* On-Stage Quick Pause & 2P Quick-React Controls During Active Match */}
+          {(matchState === 'FIGHTING' || matchState === 'PAUSED' || matchState === 'ROUND_INTRO' || matchState === 'ROUND_OVER') && (
+            <div className="pointer-events-none absolute inset-x-0 top-2.5 flex flex-col items-center gap-1.5 z-20 px-3">
+              <div className="flex items-center justify-center gap-1.5">
+                {(matchState === 'FIGHTING' || matchState === 'PAUSED') && !isOnlineGuestClient && (
+                  <button
+                    type="button"
+                    onClick={togglePause}
+                    className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#131316]/75 hover:bg-[#f45577] border border-white/20 text-white text-[11px] font-bold backdrop-blur-md transition-colors cursor-pointer shadow-lg"
+                    title={matchState === 'PAUSED' ? 'Resume Fight' : 'Pause Fight'}
+                  >
+                    {matchState === 'PAUSED' ? (
+                      <>
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Resume</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-3 h-3" />
+                        <span>Pause</span>
+                      </>
+                    )}
+                  </button>
                 )}
-              </button>
+                {mode === '2p' && (versusSubMode === 'local' || Boolean(duelRoom?.guestUid)) && (
+                  <button
+                    type="button"
+                    id="sf-stage-quick-chat-toggle"
+                    onClick={() => setShowStageQuickChat((v) => !v)}
+                    className={`pointer-events-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold backdrop-blur-md transition-colors cursor-pointer shadow-lg ${
+                      showStageQuickChat
+                        ? 'bg-[#7c4dff] border-[#a78bfa] text-white'
+                        : 'bg-[#131316]/75 hover:bg-[#7c4dff] border-white/20 text-white'
+                    }`}
+                    title="Quick Chat & Reactions"
+                  >
+                    <MessageCircle className="w-3 h-3" />
+                    <span>React</span>
+                  </button>
+                )}
+              </div>
+
+              {mode === '2p' && showStageQuickChat && (
+                <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 px-2.5 py-1.5 rounded-2xl bg-[#15161f]/92 border border-[#34374a] backdrop-blur-md shadow-2xl max-w-full">
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => void sendQuickChatOrReaction(emoji, 'reaction')}
+                      className="w-7 h-7 rounded-lg bg-[#222434] hover:bg-[#31344a] text-sm inline-flex items-center justify-center cursor-pointer transition-transform hover:scale-110"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                  {(['GG!', 'Nice combo!', 'Rematch?'] as const).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => void sendQuickChatOrReaction(preset, 'chat')}
+                      className="px-2 py-1 rounded-lg bg-[#222434] hover:bg-[#7c4dff] text-white text-[10px] font-bold cursor-pointer whitespace-nowrap transition-colors"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -5500,23 +7534,23 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
           {isMobileOrTablet && isEffectiveLandscape && isActiveCombat && showTouchOverlay && (
             <div
               className={`absolute inset-x-0 bottom-0 p-3 sm:p-5 flex items-end justify-between pointer-events-none z-20 ${
-                mode === 'cpu' && touchPrefs.swapSides ? 'flex-row-reverse' : 'flex-row'
+                useSingleTouchPad && touchPrefs.swapSides ? 'flex-row-reverse' : 'flex-row'
               }`}
             >
-              {mode === 'cpu' ? (
+              {useSingleTouchPad ? (
                 <>
                   {/* Movement Thumb Zone: Virtual Joystick + Guard */}
                   <div className="flex items-end gap-2.5 sm:gap-4 pointer-events-auto">
                     <VirtualJoystick
                       size={Math.round((isPhoneViewport ? 104 : 124) * joystickScale)}
-                      label="MOVE"
-                      accentClass="border-zinc-500/80"
+                      label={isOnline2P ? `P${myTouchPlayer}` : 'MOVE'}
+                      accentClass={isOnlineGuestClient ? 'border-amber-400/80' : 'border-zinc-500/80'}
                       rotated90={isCssAutoLandscape}
-                      onDirectionChange={(dirs) => handleJoystick(1, dirs)}
+                      onDirectionChange={(dirs) => handleJoystick(myTouchPlayer, dirs)}
                     />
                     <button
                       type="button"
-                      {...bindHold('touch_p1_guard')}
+                      {...bindHold(myTouchPlayer === 2 ? 'touch_p2_guard' : 'touch_p1_guard')}
                       className="min-w-[54px] min-h-[54px] px-3 rounded-full bg-zinc-950/75 active:bg-sky-600/80 border-2 border-sky-400/70 text-sky-200 text-[11px] font-mono font-bold flex flex-col items-center justify-center gap-0.5 backdrop-blur-sm touch-none select-none active:scale-95 transition-transform shadow-lg"
                       aria-label="Guard"
                     >
@@ -5532,11 +7566,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       onPointerDown={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        fireTouchAttack(1, 'special');
+                        fireTouchAttack(myTouchPlayer, 'special');
                       }}
                       onContextMenu={(e) => e.preventDefault()}
                       className={`${actionBtnSizeClass} rounded-full border-2 font-mono font-bold flex flex-col items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg ${
-                        hud.p1Energy >= 25
+                        myTouchEnergy >= 25
                           ? 'bg-sky-950/75 border-sky-400 text-sky-200 active:bg-sky-500 active:text-black'
                           : 'bg-zinc-950/60 border-zinc-700 text-zinc-500'
                       }`}
@@ -5551,19 +7585,19 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       onPointerDown={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        fireTouchAttack(1, 'super');
+                        fireTouchAttack(myTouchPlayer, 'super');
                       }}
                       onContextMenu={(e) => e.preventDefault()}
-                      disabled={hud.p1Energy < MAX_ENERGY}
+                      disabled={myTouchEnergy < MAX_ENERGY}
                       className={`${actionBtnSizeClass} rounded-full border-2 font-mono font-extrabold flex flex-col items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg ${
-                        hud.p1Energy >= MAX_ENERGY
+                        myTouchEnergy >= MAX_ENERGY
                           ? 'bg-white/95 border-amber-400 text-black shadow-amber-400/40'
                           : 'bg-zinc-950/60 border-zinc-800 text-zinc-600'
                       }`}
                       aria-label="Super Finisher"
                     >
                       <Flame className="w-4 h-4" />
-                      <span>{hud.p1Energy >= MAX_ENERGY ? 'SUPER' : `${hud.p1Energy}%`}</span>
+                      <span>{myTouchEnergy >= MAX_ENERGY ? 'SUPER' : `${myTouchEnergy}%`}</span>
                     </button>
 
                     <button
@@ -5571,7 +7605,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       onPointerDown={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        fireTouchAttack(1, 'punch');
+                        fireTouchAttack(myTouchPlayer, 'punch');
                       }}
                       onContextMenu={(e) => e.preventDefault()}
                       className={`${actionBtnSizeClass} rounded-full bg-zinc-900/80 active:bg-white active:text-black border-2 border-zinc-300/80 text-white font-mono font-extrabold flex items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg`}
@@ -5585,7 +7619,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       onPointerDown={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        fireTouchAttack(1, 'kick');
+                        fireTouchAttack(myTouchPlayer, 'kick');
                       }}
                       onContextMenu={(e) => e.preventDefault()}
                       className={`${actionBtnSizeClass} rounded-full bg-amber-950/80 active:bg-amber-400 active:text-black border-2 border-amber-400/90 text-amber-200 font-mono font-extrabold flex items-center justify-center backdrop-blur-sm touch-none select-none active:scale-90 transition-transform shadow-lg`}
@@ -5798,6 +7832,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       ))}
                     </div>
                   )}
+                  {mode === '2p' && renderOnlineRoomPanel(true)}
                 </div>
 
                 {/* Fighter Selection Row */}
@@ -5805,18 +7840,20 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   <div className="p-2.5 rounded-lg bg-zinc-900/90 border border-zinc-800 space-y-2">
                     <div className="text-[11px] font-mono text-zinc-400 truncate">
                       Player 1: <span className="text-white font-semibold">{p1Preset.name}</span> · {p1Preset.style}
+                      {isOnlineGuestClient ? ' (Host)' : ''}
                     </div>
                     <div className="grid grid-cols-4 gap-1.5">
                       {FIGHTERS.map((f, idx) => (
                         <button
                           key={f.id}
                           type="button"
+                          disabled={isOnlineGuestClient}
                           onClick={() => setP1Choice(idx)}
-                          className={`min-h-[68px] py-1.5 px-1 rounded-xl text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
+                          className={`min-h-[68px] py-1.5 px-1 rounded-xl text-[11px] font-mono border transition-colors flex flex-col items-center gap-1 ${
                             p1Choice === idx
                               ? 'bg-[#251822] text-white border-[#f45577] font-bold ring-1 ring-[#f45577]/50'
                               : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
-                          }`}
+                          } ${isOnlineGuestClient ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'}`}
                         >
                           <FighterFaceLogo fighter={f.name} className="w-11 h-11 rounded-xl" />
                           <span>{f.name}</span>
@@ -5829,17 +7866,23 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     <div className="text-[11px] font-mono text-zinc-400 truncate">
                       {mode === 'cpu' ? 'CPU' : 'Player 2'}:{' '}
                       <span className="text-white font-semibold">{p2Preset.name}</span> · {p2Preset.style}
+                      {isOnline2P && onlineRole === 'host' && duelRoom ? ' (Friend)' : ''}
                     </div>
                     <div className="grid grid-cols-4 gap-1.5">
                       {FIGHTERS.map((f, idx) => (
                         <button
                           key={f.id}
                           type="button"
+                          disabled={isOnline2P && onlineRole === 'host' && Boolean(duelRoom)}
                           onClick={() => setP2Choice(idx)}
-                          className={`min-h-[68px] py-1.5 px-1 rounded-xl text-[11px] font-mono border transition-colors cursor-pointer flex flex-col items-center gap-1 ${
+                          className={`min-h-[68px] py-1.5 px-1 rounded-xl text-[11px] font-mono border transition-colors flex flex-col items-center gap-1 ${
                             p2Choice === idx
                               ? 'bg-[#1d192b] text-white border-[#7c4dff] font-bold ring-1 ring-[#7c4dff]/50'
                               : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-zinc-600'
+                          } ${
+                            isOnline2P && onlineRole === 'host' && Boolean(duelRoom)
+                              ? 'opacity-65 cursor-not-allowed'
+                              : 'cursor-pointer'
                           }`}
                         >
                           <FighterFaceLogo fighter={f.name} className="w-11 h-11 rounded-xl" />
@@ -5852,14 +7895,23 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
 
                 {/* Start Fight CTA + Leaderboard + Customize Keys */}
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={startMatch}
-                    className="min-h-[44px] px-6 py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono inline-flex items-center gap-2 transition-colors cursor-pointer shadow-lg whitespace-nowrap"
-                  >
-                    <Swords className="w-4 h-4" />
-                    <span>Start Fight</span>
-                  </button>
+                  {!isOnlineGuestClient && (
+                    <button
+                      type="button"
+                      onClick={startMatch}
+                      disabled={isOnline2P && (!duelRoom || !duelRoom.guestUid)}
+                      className="min-h-[44px] px-6 py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs font-mono inline-flex items-center gap-2 transition-colors cursor-pointer shadow-lg whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Swords className="w-4 h-4" />
+                      <span>
+                        {isOnline2P
+                          ? duelRoom?.guestUid
+                            ? 'Start Online Fight'
+                            : 'Need Friend Code First'
+                          : 'Start Fight'}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={openLeaderboard}
@@ -5900,22 +7952,39 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={togglePause}
-                    className="min-h-[42px] px-5 py-2 rounded-full bg-[#f45577] hover:bg-[#ff6687] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-[0_8px_24px_rgba(244,85,119,0.38)]"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-white" />
-                    <span>Resume Fight</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={startMatch}
-                    className="min-h-[42px] px-4 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#34374a] text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restart</span>
-                  </button>
+                  {isOnlineGuestClient ? (
+                    <>
+                      <span className="px-4 py-2 rounded-full bg-[#242632] border border-[#34374a] text-amber-300 font-bold text-xs">
+                        Host Paused the Match
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLeaveDuelRoom()}
+                        className="min-h-[42px] px-4 py-2 rounded-full bg-[#26181e] hover:bg-[#381f29] border border-[#f45577]/40 text-[#ff8aa3] font-semibold text-xs cursor-pointer"
+                      >
+                        Leave Room
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={togglePause}
+                        className="min-h-[42px] px-5 py-2 rounded-full bg-[#f45577] hover:bg-[#ff6687] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-[0_8px_24px_rgba(244,85,119,0.38)]"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-white" />
+                        <span>Resume Fight</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={startMatch}
+                        className="min-h-[42px] px-4 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#34374a] text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Restart</span>
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1 border-t border-[#262836]">
@@ -5935,16 +8004,15 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     <Keyboard className="w-3.5 h-3.5" />
                     <span>Keys</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      matchStateRef.current = 'TITLE_MENU';
-                      setMatchState('TITLE_MENU');
-                    }}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#131316] border border-[#282a36] text-[#d2d4df] text-xs font-semibold cursor-pointer"
-                  >
-                    Arena Menu
-                  </button>
+                  {!isOnlineGuestClient && (
+                    <button
+                      type="button"
+                      onClick={returnHostToLobby}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#131316] border border-[#282a36] text-[#d2d4df] text-xs font-semibold cursor-pointer"
+                    >
+                      {isOnline2P ? 'Room Lobby' : 'Arena Menu'}
+                    </button>
+                  )}
                   {isFullscreen && (
                     <button
                       type="button"
@@ -5968,8 +8036,17 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
             >
               {(() => {
                 const isP2WinIn2P = mode === '2p' && hud.matchWinner === 'P2';
-                const playerWon = hud.matchWinner === 'P1' || isP2WinIn2P;
-                const winnerTag = isP2WinIn2P ? 'Player 2' : 'Player 1';
+                const playerWon = isOnline2P
+                  ? (onlineRole === 'guest' ? hud.matchWinner === 'P2' : hud.matchWinner === 'P1')
+                  : hud.matchWinner === 'P1' || isP2WinIn2P;
+                const winnerTag =
+                  isOnline2P && duelRoom
+                    ? hud.matchWinner === 'P2'
+                      ? duelRoom.guestName || 'Player 2'
+                      : duelRoom.hostName || 'Player 1'
+                    : isP2WinIn2P
+                    ? 'Player 2'
+                    : 'Player 1';
                 const winningFighter = hud.matchWinner === 'P2' ? p2Preset : p1Preset;
                 const popupBadgeText =
                   mode === '2p'
@@ -6166,15 +8243,134 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       </form>
                     )}
 
+                    {mode === '2p' && (versusSubMode === 'local' || Boolean(duelRoom?.guestUid)) && (
+                      <div className="p-2.5 rounded-xl bg-[#131316] border border-[#272834] space-y-2 text-left">
+                        {isOnline2P && !isOnlineGuestClient && rematchRequestedFromGuest && (
+                          <div className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/50 text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 animate-pulse">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Friend wants an instant rematch!</span>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1">
+                            {QUICK_REACTIONS.map((emoji) => (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => void sendQuickChatOrReaction(emoji, 'reaction')}
+                                className="w-7 h-7 rounded-lg bg-[#1d1f2a] hover:bg-[#2a2d3e] hover:scale-110 border border-[#323549] text-sm inline-flex items-center justify-center transition-transform cursor-pointer"
+                                title={`Send ${emoji}`}
+                              >
+                                {emoji}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(['GG!', 'Nice combo!', 'Rematch?', 'One more!'] as const).map(
+                              (phrase) => (
+                                <button
+                                  key={phrase}
+                                  type="button"
+                                  onClick={() => void sendQuickChatOrReaction(phrase, 'chat')}
+                                  className="px-2 py-1 rounded-lg bg-[#1d1f2a] hover:bg-[#2a2d3e] border border-[#323549] text-[10px] font-semibold text-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  {phrase}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+                        {isOnline2P && duelRoom?.guestUid && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void sendQuickChatOrReaction(quickChatInput, 'chat');
+                            }}
+                            className="flex items-center gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              value={quickChatInput}
+                              onChange={(e) => setQuickChatInput(e.target.value.slice(0, 48))}
+                              maxLength={48}
+                              placeholder="Quick message..."
+                              aria-label="Send post-match quick message"
+                              className="sf-dark-input flex-1 min-w-0 min-h-[32px] px-2.5 py-1 rounded-lg bg-[#1b1c24] border border-[#303244] text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-[#7c4dff]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={!quickChatInput.trim()}
+                              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#7c4dff] hover:bg-[#8d64ff] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>Send</span>
+                            </button>
+                          </form>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-center gap-2">
-                      <button
-                        type="button"
-                        onClick={startMatch}
-                        className="min-h-[40px] px-5 py-2 rounded-full bg-[#f45577] hover:bg-[#ff6687] text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-[0_8px_24px_rgba(244,85,119,0.35)]"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Play Again</span>
-                      </button>
+                      {isOnlineGuestClient ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleGuestRequestRematch()}
+                            disabled={guestRematchSent}
+                            className={`min-h-[40px] px-4 py-2 rounded-full font-bold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                              guestRematchSent
+                                ? 'bg-amber-500/20 border border-amber-400/50 text-amber-300 cursor-default'
+                                : 'bg-[#7c4dff] hover:bg-[#8d64ff] text-white cursor-pointer shadow-[0_8px_24px_rgba(124,77,255,0.35)]'
+                            }`}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>
+                              {guestRematchSent ? 'Rematch Requested ✓' : 'Request Instant Rematch'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleLeaveDuelRoom()}
+                            className="min-h-[40px] px-4 py-2 rounded-full bg-[#26181e] hover:bg-[#381f29] border border-[#f45577]/40 text-[#ff8aa3] font-semibold text-xs cursor-pointer"
+                          >
+                            Leave Room
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={startMatch}
+                            className={`min-h-[40px] px-5 py-2 rounded-full text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-all ${
+                              isOnline2P && rematchRequestedFromGuest
+                                ? 'bg-amber-500 hover:bg-amber-400 text-black shadow-[0_0_26px_rgba(245,158,11,0.5)] animate-pulse'
+                                : 'bg-[#f45577] hover:bg-[#ff6687] shadow-[0_8px_24px_rgba(244,85,119,0.35)]'
+                            }`}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>
+                              {isOnline2P
+                                ? rematchRequestedFromGuest
+                                  ? 'Accept Instant Rematch'
+                                  : 'Instant Rematch'
+                                : mode === '2p'
+                                ? 'Instant Rematch'
+                                : 'Play Again'}
+                            </span>
+                          </button>
+                          {mode === '2p' && versusSubMode === 'local' && (
+                            <button
+                              type="button"
+                              onClick={swapSidesAndRematch}
+                              className="min-h-[40px] px-3.5 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#323446] text-sky-300 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                              title="Swap Player 1 and Player 2 fighters and start an instant rematch"
+                            >
+                              <ArrowLeftRight className="w-3.5 h-3.5" />
+                              <span>Swap &amp; Rematch</span>
+                            </button>
+                          )}
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={openLeaderboard}
@@ -6183,16 +8379,15 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                         <Trophy className="w-3.5 h-3.5" />
                         <span>Leaderboard</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          matchStateRef.current = 'TITLE_MENU';
-                          setMatchState('TITLE_MENU');
-                        }}
-                        className="min-h-[40px] px-4 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#323446] text-[#d2d4df] font-semibold text-xs cursor-pointer"
-                      >
-                        Arena Menu
-                      </button>
+                      {!isOnlineGuestClient && (
+                        <button
+                          type="button"
+                          onClick={returnHostToLobby}
+                          className="min-h-[40px] px-4 py-2 rounded-full bg-[#242632] hover:bg-[#2f3242] border border-[#323446] text-[#d2d4df] font-semibold text-xs cursor-pointer"
+                        >
+                          {isOnline2P ? 'Room Lobby' : 'Arena Menu'}
+                        </button>
+                      )}
                       {isFullscreen && (
                         <button
                           type="button"
@@ -6240,13 +8435,13 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               <div className="flex flex-col items-center gap-2">
                 <VirtualJoystick
                   size={Math.round(112 * joystickScale)}
-                  label="MOVE"
-                  accentClass="border-zinc-600"
-                  onDirectionChange={(dirs) => handleJoystick(1, dirs)}
+                  label={isOnline2P ? `P${myTouchPlayer}` : 'MOVE'}
+                  accentClass={isOnlineGuestClient ? 'border-amber-400' : 'border-zinc-600'}
+                  onDirectionChange={(dirs) => handleJoystick(myTouchPlayer, dirs)}
                 />
                 <button
                   type="button"
-                  {...bindHold('touch_p1_guard')}
+                  {...bindHold(myTouchPlayer === 2 ? 'touch_p2_guard' : 'touch_p1_guard')}
                   className="min-h-[44px] px-4 rounded-full bg-zinc-900 active:bg-sky-500 active:text-black border border-sky-500/70 text-sky-300 text-xs font-mono font-semibold inline-flex items-center gap-1.5 touch-none select-none"
                 >
                   <Shield className="w-3.5 h-3.5" />
@@ -6260,7 +8455,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
-                    fireTouchAttack(1, 'special');
+                    fireTouchAttack(myTouchPlayer, 'special');
                   }}
                   className="w-[64px] h-[64px] rounded-full border-2 font-mono text-xs font-bold flex flex-col items-center justify-center touch-none select-none active:scale-90 transition-transform bg-sky-950/90 border-sky-400 text-sky-200"
                 >
@@ -6271,23 +8466,23 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
-                    fireTouchAttack(1, 'super');
+                    fireTouchAttack(myTouchPlayer, 'super');
                   }}
-                  disabled={hud.p1Energy < MAX_ENERGY}
+                  disabled={myTouchEnergy < MAX_ENERGY}
                   className={`w-[64px] h-[64px] rounded-full border-2 font-mono text-xs font-extrabold flex flex-col items-center justify-center touch-none select-none active:scale-90 transition-transform ${
-                    hud.p1Energy >= MAX_ENERGY
+                    myTouchEnergy >= MAX_ENERGY
                       ? 'bg-white border-amber-400 text-black'
                       : 'bg-zinc-900 border-zinc-800 text-zinc-600'
                   }`}
                 >
                   <Flame className="w-4 h-4" />
-                  <span>{hud.p1Energy >= MAX_ENERGY ? 'SUPER' : `${hud.p1Energy}%`}</span>
+                  <span>{myTouchEnergy >= MAX_ENERGY ? 'SUPER' : `${myTouchEnergy}%`}</span>
                 </button>
                 <button
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
-                    fireTouchAttack(1, 'punch');
+                    fireTouchAttack(myTouchPlayer, 'punch');
                   }}
                   className="w-[64px] h-[64px] rounded-full bg-zinc-900 active:bg-white active:text-black border-2 border-zinc-300 text-white font-mono text-xs font-extrabold flex items-center justify-center touch-none select-none active:scale-90 transition-transform"
                 >
@@ -6297,7 +8492,7 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
-                    fireTouchAttack(1, 'kick');
+                    fireTouchAttack(myTouchPlayer, 'kick');
                   }}
                   className="w-[64px] h-[64px] rounded-full bg-amber-950/90 active:bg-amber-400 active:text-black border-2 border-amber-400 text-amber-200 font-mono text-xs font-extrabold flex items-center justify-center touch-none select-none active:scale-90 transition-transform"
                 >
@@ -7207,6 +9402,8 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               )}
             </div>
 
+            {mode === '2p' && renderOnlineRoomPanel(false)}
+
             {/* 3-Column Original In-Game Map Background Screenshot Cards + Simple Theme Logo */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               {ARENAS.map((arena, idx) => {
@@ -7216,8 +9413,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                   <button
                     key={arena.id}
                     type="button"
+                    disabled={isOnlineGuestClient}
                     onClick={() => setArenaChoice(arena.id)}
-                    className="group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f45577] rounded-2xl transition-all"
+                    className={`group text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f45577] rounded-2xl transition-all ${
+                      isOnlineGuestClient ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
                   >
                     {/* Live-Captured Screenshot of the Original In-Game Map Background */}
                     <div
@@ -7304,11 +9504,11 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               <div className="p-4 sm:p-5 rounded-[22px] bg-[#1b1c22] border border-[#272832] space-y-3.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#9b9ca6]">
-                    Player 1:{' '}
+                    Player 1{isOnline2P && duelRoom ? ` (${duelRoom.hostName})` : ''}:{' '}
                     <strong className="text-white font-bold">{p1Preset.name}</strong> · {p1Preset.style}
                   </span>
                   <span className="text-[11px] font-bold text-[#f45577] truncate">
-                    {p1Preset.specialName}
+                    {isOnlineGuestClient ? 'Host Controls' : p1Preset.specialName}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -7320,12 +9520,13 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                       <button
                         key={f.id}
                         type="button"
+                        disabled={isOnlineGuestClient}
                         onClick={() => setP1Choice(idx)}
-                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-2.5 ${
+                        className={`p-3 rounded-2xl border text-left transition-all space-y-2.5 ${
                           active
                             ? 'bg-[#231922] border-[#f45577] ring-1 ring-[#f45577]/40 text-white'
                             : 'bg-[#15151a] border-[#272832] text-[#c8cad6] hover:border-[#3e4054]'
-                        }`}
+                        } ${isOnlineGuestClient ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
                       >
                         <div className="flex flex-col items-center text-center gap-1.5">
                           <FighterFaceLogo
@@ -7375,11 +9576,18 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
               <div className="p-4 sm:p-5 rounded-[22px] bg-[#1b1c22] border border-[#272832] space-y-3.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-[#9b9ca6]">
-                    {mode === 'cpu' ? 'CPU Opponent' : 'Player 2'}:{' '}
+                    {mode === 'cpu'
+                      ? 'CPU Opponent'
+                      : isOnline2P && duelRoom?.guestName
+                      ? `Player 2 (${duelRoom.guestName})`
+                      : 'Player 2'}
+                    :{' '}
                     <strong className="text-white font-bold">{p2Preset.name}</strong> · {p2Preset.style}
                   </span>
                   <span className="text-[11px] font-bold text-[#a78bfa] truncate">
-                    {p2Preset.specialName}
+                    {isOnline2P && onlineRole === 'host' && duelRoom
+                      ? "Friend's Pick"
+                      : p2Preset.specialName}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -7387,16 +9595,18 @@ export const StreetFighterGame: React.FC<StreetFighterGameProps> = ({
                     const active = p2Choice === idx;
                     const spdPct = Math.round(((f.speed - 3.2) / 2.2) * 100);
                     const pwrPct = Math.round(((f.power - 0.75) / 0.5) * 100);
+                    const lockP2 = isOnline2P && onlineRole === 'host' && Boolean(duelRoom);
                     return (
                       <button
                         key={f.id}
                         type="button"
+                        disabled={lockP2}
                         onClick={() => setP2Choice(idx)}
-                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-2.5 ${
+                        className={`p-3 rounded-2xl border text-left transition-all space-y-2.5 ${
                           active
                             ? 'bg-[#1d192b] border-[#7c4dff] ring-1 ring-[#7c4dff]/45 text-white'
                             : 'bg-[#15151a] border-[#272832] text-[#c8cad6] hover:border-[#3e4054]'
-                        }`}
+                        } ${lockP2 ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
                       >
                         <div className="flex flex-col items-center text-center gap-1.5">
                           <FighterFaceLogo

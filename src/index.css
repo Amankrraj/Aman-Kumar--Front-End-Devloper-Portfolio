@@ -534,8 +534,17 @@
   color: #f8fafc !important;
 }
 
+.theme-light .aspect-\[16\/9\] .text-white,
 .theme-light #project-preview-modal-container .text-white {
   color: #ffffff !important;
+}
+
+.theme-light .aspect-\[16\/9\] .text-zinc-300 {
+  color: #d4d4d8 !important;
+}
+
+.theme-light .aspect-\[16\/9\] .text-zinc-400 {
+  color: #a1a1aa !important;
 }
 
 .theme-light #project-preview-modal-container .bg-zinc-950 {

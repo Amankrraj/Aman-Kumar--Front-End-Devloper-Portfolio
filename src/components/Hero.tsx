@@ -5,11 +5,9 @@ import {
   Instagram,
   Linkedin,
   Mail,
-  MapPin,
-  GraduationCap,
   IdCard,
-  Code,
-  ExternalLink
+  Copy,
+  Check
 } from 'lucide-react';
 import { studentProfile } from '../data/portfolioData';
 import { LanyardBadge } from './LanyardBadge';
@@ -36,6 +34,16 @@ export const Hero: React.FC<HeroProps> = ({
   const [roleIndex, setRoleIndex] = useState(0);
   const [displayText, setDisplayText] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
+  const handleCopyEmail = () => {
+    playUiPing();
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(studentProfile.email).catch(() => {});
+    }
+    setCopiedEmail(true);
+    setTimeout(() => setCopiedEmail(false), 2000);
+  };
 
   useEffect(() => {
     const currentRole = roles[roleIndex];
@@ -88,6 +96,10 @@ export const Hero: React.FC<HeroProps> = ({
           <div className="lg:col-span-7 space-y-5 lg:space-y-6 text-left order-2 lg:order-1 pt-1 lg:pt-2">
             {/* Direct personal intro */}
             <div className="space-y-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-zinc-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span>{studentProfile.status}</span>
+              </div>
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white">
                 Aman Kumar
               </h1>
@@ -201,11 +213,26 @@ export const Hero: React.FC<HeroProps> = ({
                 href="#contact"
                 onClick={onOpenContact}
                 id="hero-contact-btn"
-                className="px-4 py-2.5 rounded-lg font-medium text-xs bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 flex items-center gap-2 transition-colors"
+                className="px-4 py-2.5 rounded-lg font-medium text-xs bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 flex items-center gap-2 transition-colors whitespace-nowrap"
               >
                 <Mail className="w-3.5 h-3.5" />
                 <span>Message Me</span>
               </a>
+
+              <button
+                type="button"
+                onClick={handleCopyEmail}
+                id="hero-copy-email-btn"
+                className="px-4 py-2.5 rounded-lg font-medium text-xs bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-zinc-800 flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                title={`Copy ${studentProfile.email}`}
+              >
+                {copiedEmail ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                )}
+                <span>{copiedEmail ? 'Email Copied' : 'Copy Email'}</span>
+              </button>
             </div>
 
             {/* Subtle personal details note */}

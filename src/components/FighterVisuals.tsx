@@ -7,10 +7,17 @@ import stageNeonDojoArt from '../assets/images/stage_neon_dojo_1796471506242.jpg
 
 export type PortraitArchetype = 'karate' | 'dragon_king' | 'warrior' | 'shinobi' | 'thunder_king';
 
+const GLACIER_PEAK_BACKDROP_DATA =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#041527"/><stop offset="55%" stop-color="#0c3a5e"/><stop offset="100%" stop-color="#082f49"/></linearGradient></defs><rect width="240" height="100" fill="url(#g)"/><path d="M0 32 Q60 12 120 26 T240 20 L240 44 Q180 34 120 42 T0 38 Z" fill="#22d3ee" opacity="0.22"/><polygon points="0,100 35,48 70,74 120,28 168,72 205,45 240,100" fill="#bae6fd" opacity="0.25"/><rect y="80" width="240" height="20" fill="#0e7490"/></svg>'
+  );
+
 export const STAGE_BACKDROP_URLS: Record<ArenaMusicId, string> = {
   cny_festival: stageCnyArt,
   mahabharata: stageMahabharataArt,
   neon_dojo: stageNeonDojoArt,
+  glacier_peak: GLACIER_PEAK_BACKDROP_DATA,
 };
 
 interface FighterPortraitProps {
@@ -253,6 +260,16 @@ const StageFallbackSvg: React.FC<{ arenaId: ArenaMusicId; className?: string }> 
       </svg>
     );
   }
+  if (arenaId === 'glacier_peak') {
+    return (
+      <svg viewBox="0 0 240 100" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
+        <rect width="240" height="100" fill="#062038" />
+        <path d="M0 30 Q60 10 120 24 T240 18 L240 40 L0 36 Z" fill="#22d3ee" opacity="0.28" />
+        <polygon points="10,100 50,44 92,100" fill="#7dd3fc" opacity="0.35" />
+        <polygon points="145,100 188,36 232,100" fill="#bae6fd" opacity="0.35" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 240 100" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
       <rect width="240" height="100" fill="#0f172a" />
@@ -272,6 +289,8 @@ export const StageThumbnailArt: React.FC<StageThumbnailProps> = ({
       ? 'Chinese New Year Festival battle stage'
       : arenaId === 'mahabharata'
       ? 'Kurukshetra Mahabharata battle stage'
+      : arenaId === 'glacier_peak'
+      ? 'Glacier Dragon Peak battle stage'
       : 'Neon Rooftop Dojo battle stage';
 
   if (failed) {
